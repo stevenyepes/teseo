@@ -43,4 +43,5 @@ Run typecheck and lint for app changes, and the CLI commands for `cli/` changes,
 - Without `EXPO_PUBLIC_*` values in `apps/app/.env.local` the app runs offline only. That is expected.
 - PowerSync reads `sync-config.yaml` only at startup: run `docker compose -f powersync/compose.yaml restart powersync` after changing it.
 - Local PowerSync stores buckets in a `powersync_storage` database on the Supabase Postgres server, and verifies tokens via Supabase's JWKS (ES256 key in the gitignored `supabase/signing_keys.json`).
+- Every new table needs explicit grants to `authenticated` and a place in the `powersync` publication; hosted Supabase no longer exposes new tables automatically, and the local stack is set to match. Hosted setup and migrations: `docs/hosting.md`.
 - Do not edit generated `ios/` or `android/` folders; configure native settings in `apps/app/app.json`.
