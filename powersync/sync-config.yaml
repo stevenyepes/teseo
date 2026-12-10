@@ -1,0 +1,16 @@
+# PowerSync sync config: each user downloads only their own rows.
+# Keep in sync with supabase/migrations and apps/app/src/db/schema.ts.
+# https://docs.powersync.com/sync/streams/overview
+config:
+  edition: 3
+
+streams:
+  user_data:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM projects WHERE owner_id = auth.user_id()
+      - SELECT * FROM features WHERE owner_id = auth.user_id()
+      - SELECT * FROM feature_stage_changes WHERE owner_id = auth.user_id()
+      - SELECT * FROM testing_sessions WHERE owner_id = auth.user_id()
+      - SELECT * FROM agent_events WHERE owner_id = auth.user_id()
+      - SELECT * FROM timeline_overrides WHERE owner_id = auth.user_id()
