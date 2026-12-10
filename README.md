@@ -2,32 +2,22 @@
 
 > Find your way out of the multitasking labyrinth.
 
-Teseo is a personal performance tracker for software development with AI coding agents. It records how you actually work across tasks and projects, then compares **single-tasking** with **multitasking** so you can see which focus patterns produce your best output.
+Teseo is a feature pipeline for personal projects that times itself. Ideas captured on the phone move through five stages, and agent hooks record when you are focused, testing or waiting on agents, with no tagging.
 
-Like Theseus with Ariadne's thread, Teseo keeps a trail of every switch so you can always find your way back to where you were.
+Like Theseus with Ariadne's thread, Teseo keeps a trail of where your attention went, so you can find your way back.
 
 ## Why
 
-Running several AI coding agents in parallel feels productive, but every switch has a cost: resumption lag, missed agent signals, half-reviewed changes. Wall-clock time hides that cost. Teseo measures **outcomes per focus block** instead, so the comparison between work modes is fair.
+Running several AI coding agents in parallel feels productive, but people overestimate AI speedups. Teseo measures it instead: outcomes per hour of attention, split by how many features you had in flight, rather than wall-clock time per task.
 
-## What it tracks
+## How it works
 
-- **Focus blocks**: time spent on one task, tagged with a work mode:
-  - single task
-  - parallel agents on one project
-  - multiple projects at once
-- **Context switches**, and who triggered them: you, an external interruption, or an agent finishing or asking for input.
-- **Resumption lag**: how long it takes to get productive again after a switch.
-- **Agent waits**: time spent waiting on an agent, and agent signals you noticed late or missed.
-- **Review vs build time**: how much of a block goes to reviewing agent output versus directing new work.
-- **Output per block**: commits, merged PRs, closed tasks, or your own rating of what got done.
-
-## Core ideas
-
-- **Capture automatically where possible.** Switches and agent waits should be recorded from your tools (agent and git hooks), not typed in after the fact.
-- **Ready-to-resume notes.** Every switch prompts for a one-line note on where you left off, so coming back is cheap.
-- **A personal concurrency cap.** Once the data shows how many agents you can supervise well, Teseo helps you stay at or under that number.
-- **Insights, not just logs.** Compare modes side by side and spot the patterns: time of day, task type, number of concurrent agents.
+- **Features** belong to a project (a repo) and move **Idea → Discovery → Orchestrating → Testing → Done**. Finding a bug while testing sends a feature back to Orchestrating and counts as a bounce-back.
+- **Agent hooks** (Claude Code now, Codex next) record session start/end, prompt submitted, agent stopped and needs-input, with the repo and branch. Metadata only, never prompts or code.
+- **Testing** is a one-tap toggle, because hooks cannot see manual testing.
+- **Time states** are derived from those raw facts: Discovery and Testing count as focus, Steering is when an agent waits on you, Waiting is when every agent is busy and nothing needs you, Away is no activity for 15 minutes.
+- **Edits are overrides.** Fixing the day never changes raw events, so a rule change never loses data.
+- **The weekly answer** compares features finished per focus hour, waiting share, missed signals and bounce-backs at 1, 2, 3 and 4+ features in flight.
 
 ## Platforms
 
@@ -37,7 +27,7 @@ Cross-platform: web and mobile, with sync between devices.
 
 - **App**: [Expo](https://expo.dev) (React Native + Expo Router) for iOS, Android and web from one TypeScript codebase.
 - **Sync**: [PowerSync](https://www.powersync.com) keeps a local SQLite database on every device and syncs it with Postgres on [Supabase](https://supabase.com). Works offline.
-- **Capture**: `teseo`, a small Rust CLI that Claude Code and git hooks call to record agent and commit events.
+- **Capture**: `teseo`, a small Rust CLI that Claude Code hooks call to record agent events.
 
 ## Repository layout
 
@@ -80,8 +70,8 @@ For a hosted backend, point the same three `EXPO_PUBLIC_*` values at a Supabase 
 
 ## Status
 
-Scaffold: sign in, start and end focus blocks with a work mode and output rating, synced across devices. Switch capture, insights and the CLI upload are next.
+Following the [v1 feature spec](https://claude.ai/artifact/DgPPFL2FyVR27EqNjk2fWn). Built so far: sign-in and sync, projects, quick idea capture, a five-stage board (Idea, Discovery, Orchestrating, Testing, Done), the testing toggle with bounce-backs, and hook capture into a local queue. Next: CLI upload and `teseo start`, the derived Today timeline with overrides, and the Week view. Switch capture, insights and the CLI upload are next.
 
 ## Background
 
-The design draws on research into context switching, multitasking, and AI coding agents: measure output per focus block, and record switches and agent waits automatically.
+The design draws on research into context switching, multitasking and AI coding agents. The full product design is the [v1 feature spec](https://claude.ai/artifact/DgPPFL2FyVR27EqNjk2fWn).
