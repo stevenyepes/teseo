@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm test
       - name: Build web
         run: npx expo export --platform web
         working-directory: apps/app

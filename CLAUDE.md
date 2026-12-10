@@ -23,10 +23,11 @@ Run from the repo root unless noted.
 - App dev server: `npm run app`, web only: `npm run web`
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`
+- App tests: `npm test` (jest-expo; put `*.test.ts` next to the code, outside `src/app/`, and import `describe`/`it`/`expect` from `@jest/globals`)
 - Web build check: `cd apps/app && npx expo export --platform web`
 - CLI: `cd cli && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test`
 
-Run typecheck and lint for app changes, and the CLI commands for `cli/` changes, before saying work is done.
+Run typecheck, lint and tests for app changes, and the CLI commands for `cli/` changes, before saying work is done.
 
 ## Conventions
 
