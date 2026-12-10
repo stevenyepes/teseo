@@ -1,5 +1,5 @@
 -- Teseo initial schema.
--- Keep in sync with apps/app/src/db/schema.ts and powersync/sync-rules.yaml.
+-- Keep in sync with apps/app/src/db/schema.ts and powersync/sync-config.yaml.
 
 create table public.projects (
   id uuid primary key default gen_random_uuid(),

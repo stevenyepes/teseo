@@ -1,0 +1,28 @@
+# Self-hosted PowerSync for local development. Started by powersync/compose.yaml.
+# yaml-language-server: $schema=https://unpkg.com/@powersync/service-schema@latest/json-schema/powersync-config.json
+
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: disable
+
+# Bucket storage in a separate database on the Supabase Postgres server.
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: disable
+
+port: !env PS_PORT
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  supabase: true
+  # Supabase's API gateway inside the Supabase Docker network serves the public signing keys.
+  jwks_uri: http://kong:8000/auth/v1/.well-known/jwks.json
+  audience: ["authenticated"]

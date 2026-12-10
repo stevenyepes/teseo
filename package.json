@@ -9,11 +9,15 @@
     "app": "npm --workspace apps/app run start",
     "web": "npm --workspace apps/app run web",
     "lint": "npm --workspace apps/app run lint",
-    "typecheck": "npm --workspace apps/app run typecheck"
+    "typecheck": "npm --workspace apps/app run typecheck",
+    "backend:start": "./scripts/local-setup.sh",
+    "backend:stop": "docker compose -f powersync/compose.yaml down && supabase stop",
+    "backend:reset": "supabase db reset && docker compose -f powersync/compose.yaml restart powersync"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "husky": "^9.1.7"
+    "husky": "^9.1.7",
+    "supabase": "^3.6.0"
   }
 }
