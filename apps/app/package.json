@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/archivo": "^0.4.2",
+    "@expo-google-fonts/archivo-narrow": "^0.4.2",
     "@expo/ui": "~58.1.1",
     "@op-engineering/op-sqlite": "^18.2.5",
     "@powersync/common": "^2.5.1",
