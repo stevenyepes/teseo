@@ -1,6 +1,6 @@
 # teseo CLI
 
-Records agent and git events so Teseo can measure switches and agent waits without manual input. Events go to a local JSONL queue (`teseo queue-path`). Uploading them (`teseo sync`) is not built yet.
+Records agent hook events (session start/end, prompt submitted, agent stopped, needs input) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`). Uploading them (`teseo sync`) is not built yet.
 
 ## Install
 
@@ -24,11 +24,4 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-## Git
-
-`.git/hooks/post-commit`:
-
-```sh
-#!/bin/sh
-teseo hook git commit --ref "$(git rev-parse HEAD)"
-```
+Codex hooks come next, once its hook event names are confirmed.

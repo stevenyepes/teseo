@@ -1,4 +1,4 @@
-//! `teseo`: captures context switches and agent waits from your tools.
+//! `teseo`: records agent hook events so Teseo can derive focus, steering and waiting time.
 
 mod event;
 mod queue;
@@ -7,8 +7,6 @@ use std::io::Read;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-
-use event::AgentEvent;
 
 #[derive(Parser)]
 #[command(name = "teseo", version, about)]
@@ -19,10 +17,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Record an event from a tool hook.
+    /// Record an event from an agent hook.
     Hook {
         #[command(subcommand)]
-        source: HookSource,
+        tool: HookTool,
     },
     /// Print where queued events are stored.
     QueuePath,
@@ -31,40 +29,30 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum HookSource {
+enum HookTool {
     /// Claude Code hook: reads the hook JSON from stdin.
     ClaudeCode,
-    /// Git hook, e.g. `teseo hook git commit --ref "$(git rev-parse HEAD)"`.
-    Git {
-        /// Event kind, e.g. `commit`.
-        kind: String,
-        /// Commit sha or other reference.
-        #[arg(long = "ref")]
-        reference: Option<String>,
-    },
 }
 
-fn main() -> Result<()> {
+fn main() {
+    // A hook must never fail or block the agent, so errors are reported and swallowed.
+    if let Err(err) = run() {
+        eprintln!("teseo: {err:#}");
+    }
+}
+
+fn run() -> Result<()> {
     match Cli::parse().command {
-        Command::Hook { source } => {
-            let event = match source {
-                HookSource::ClaudeCode => {
-                    let mut input = String::new();
-                    std::io::stdin().read_to_string(&mut input)?;
-                    let json: serde_json::Value = serde_json::from_str(&input)?;
-                    match event::from_claude_code_hook(&json) {
-                        Some(event) => event,
-                        // Unknown hook: succeed silently so Claude Code is never blocked.
-                        None => return Ok(()),
-                    }
-                }
-                HookSource::Git { kind, reference } => {
-                    let mut event = AgentEvent::new("git", &kind);
-                    event.r#ref = reference;
-                    event
-                }
-            };
-            queue::append(&event)
+        Command::Hook {
+            tool: HookTool::ClaudeCode,
+        } => {
+            let mut input = String::new();
+            std::io::stdin().read_to_string(&mut input)?;
+            let json: serde_json::Value = serde_json::from_str(&input)?;
+            match event::from_claude_code_hook(&json, &event::SystemContext) {
+                Some(event) => queue::append(&event),
+                None => Ok(()),
+            }
         }
         Command::QueuePath => {
             println!("{}", queue::queue_path()?.display());

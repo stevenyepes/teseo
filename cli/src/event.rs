@@ -1,75 +1,113 @@
+use std::path::Path;
+use std::process::Command;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-/// One row for the `agent_events` table.
+/// One row for the `agent_events` table. Metadata only: never prompts, code or diffs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentEvent {
     pub id: Uuid,
-    /// `claude-code`, `git`, ...
-    pub source: String,
-    /// `session_start`, `waiting_input`, `finished`, `commit`, ...
+    /// `claude-code` or `codex`.
+    pub tool: String,
+    /// `session_start`, `session_end`, `prompt_submitted`, `agent_stopped` or `needs_input`.
     pub kind: String,
-    /// Agent session id, commit sha, PR url, etc.
+    pub session_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub r#ref: Option<String>,
+    pub repo_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     /// RFC 3339 timestamp.
     pub occurred_at: String,
-    /// Working directory the event came from; used later to match a project.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cwd: Option<String>,
-    #[serde(skip_serializing_if = "Value::is_null", default)]
-    pub payload: Value,
 }
 
-impl AgentEvent {
-    pub fn new(source: &str, kind: &str) -> Self {
-        Self {
-            id: Uuid::new_v4(),
-            source: source.to_owned(),
-            kind: kind.to_owned(),
-            r#ref: None,
-            occurred_at: now_rfc3339(),
-            cwd: std::env::current_dir()
-                .ok()
-                .map(|p| p.to_string_lossy().into_owned()),
-            payload: Value::Null,
-        }
-    }
-}
-
-fn now_rfc3339() -> String {
-    OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .expect("RFC 3339 formatting of the current time cannot fail")
-}
-
-/// Maps a Claude Code hook payload (JSON on stdin) to an event.
+/// Maps a Claude Code hook name to an event kind.
 ///
 /// Hook names: https://code.claude.com/docs/en/hooks
-pub fn from_claude_code_hook(input: &Value) -> Option<AgentEvent> {
-    let hook = input.get("hook_event_name")?.as_str()?;
-    let kind = match hook {
+pub fn claude_code_kind(hook: &str) -> Option<&'static str> {
+    Some(match hook {
         "SessionStart" => "session_start",
-        "UserPromptSubmit" => "prompt",
-        "Notification" => "waiting_input",
-        "Stop" => "finished",
         "SessionEnd" => "session_end",
+        "UserPromptSubmit" => "prompt_submitted",
+        "Stop" => "agent_stopped",
+        "Notification" => "needs_input",
         _ => return None,
-    };
+    })
+}
 
-    let mut event = AgentEvent::new("claude-code", kind);
-    event.r#ref = input
-        .get("session_id")
+/// Builds an event from a Claude Code hook payload (JSON on stdin).
+/// `context` supplies the git branch and machine name so this stays testable.
+pub fn from_claude_code_hook(input: &Value, context: &impl Context) -> Option<AgentEvent> {
+    let kind = claude_code_kind(input.get("hook_event_name")?.as_str()?)?;
+    let session_id = input.get("session_id")?.as_str()?.to_owned();
+    let repo_path = input
+        .get("cwd")
         .and_then(Value::as_str)
-        .map(str::to_owned);
-    if let Some(cwd) = input.get("cwd").and_then(Value::as_str) {
-        event.cwd = Some(cwd.to_owned());
+        .map(|cwd| context.repo_root(cwd).unwrap_or_else(|| cwd.to_owned()));
+    let branch = repo_path.as_deref().and_then(|p| context.branch(p));
+
+    Some(AgentEvent {
+        id: Uuid::new_v4(),
+        tool: "claude-code".to_owned(),
+        kind: kind.to_owned(),
+        session_id,
+        repo_path,
+        branch,
+        machine: context.machine(),
+        occurred_at: context.now(),
+    })
+}
+
+/// Environment lookups, behind a trait so tests can fake them.
+pub trait Context {
+    fn repo_root(&self, cwd: &str) -> Option<String>;
+    fn branch(&self, repo: &str) -> Option<String>;
+    fn machine(&self) -> Option<String>;
+    fn now(&self) -> String;
+}
+
+pub struct SystemContext;
+
+impl Context for SystemContext {
+    fn repo_root(&self, cwd: &str) -> Option<String> {
+        git(cwd, &["rev-parse", "--show-toplevel"])
     }
-    // Keep only small, non-sensitive fields; never store prompts or transcripts.
-    event.payload = serde_json::json!({ "hook_event_name": hook });
-    Some(event)
+
+    fn branch(&self, repo: &str) -> Option<String> {
+        git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD")
+    }
+
+    fn machine(&self) -> Option<String> {
+        let out = Command::new("hostname").output().ok()?;
+        let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+
+    fn now(&self) -> String {
+        OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .expect("RFC 3339 formatting of the current time cannot fail")
+    }
+}
+
+fn git(dir: &str, args: &[&str]) -> Option<String> {
+    if !Path::new(dir).is_dir() {
+        return None;
+    }
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
 }
 
 #[cfg(test)]
@@ -77,24 +115,62 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn maps_stop_hook_to_finished() {
-        let input = json!({
-            "hook_event_name": "Stop",
-            "session_id": "abc123",
-            "cwd": "/repo",
-            "prompt": "secret"
-        });
-        let event = from_claude_code_hook(&input).unwrap();
-        assert_eq!(event.source, "claude-code");
-        assert_eq!(event.kind, "finished");
-        assert_eq!(event.r#ref.as_deref(), Some("abc123"));
-        assert_eq!(event.cwd.as_deref(), Some("/repo"));
-        assert!(!event.payload.to_string().contains("secret"));
+    struct Fake;
+    impl Context for Fake {
+        fn repo_root(&self, _cwd: &str) -> Option<String> {
+            Some("/home/me/teseo".into())
+        }
+        fn branch(&self, _repo: &str) -> Option<String> {
+            Some("feat/idea-inbox".into())
+        }
+        fn machine(&self) -> Option<String> {
+            Some("mac".into())
+        }
+        fn now(&self) -> String {
+            "2026-12-10T21:00:00Z".into()
+        }
     }
 
     #[test]
-    fn ignores_unknown_hooks() {
-        assert!(from_claude_code_hook(&json!({ "hook_event_name": "PreToolUse" })).is_none());
+    fn maps_stop_hook_to_agent_stopped_with_context() {
+        let input = json!({
+            "hook_event_name": "Stop",
+            "session_id": "abc123",
+            "cwd": "/home/me/teseo/apps",
+            "prompt": "secret"
+        });
+        let event = from_claude_code_hook(&input, &Fake).unwrap();
+        assert_eq!(event.tool, "claude-code");
+        assert_eq!(event.kind, "agent_stopped");
+        assert_eq!(event.session_id, "abc123");
+        assert_eq!(event.repo_path.as_deref(), Some("/home/me/teseo"));
+        assert_eq!(event.branch.as_deref(), Some("feat/idea-inbox"));
+        assert_eq!(event.machine.as_deref(), Some("mac"));
+        assert!(!serde_json::to_string(&event).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn maps_every_tracked_hook() {
+        for (hook, kind) in [
+            ("SessionStart", "session_start"),
+            ("SessionEnd", "session_end"),
+            ("UserPromptSubmit", "prompt_submitted"),
+            ("Stop", "agent_stopped"),
+            ("Notification", "needs_input"),
+        ] {
+            assert_eq!(claude_code_kind(hook), Some(kind));
+        }
+    }
+
+    #[test]
+    fn ignores_unknown_hooks_and_missing_session() {
+        assert!(
+            from_claude_code_hook(
+                &json!({ "hook_event_name": "PreToolUse", "session_id": "s" }),
+                &Fake
+            )
+            .is_none()
+        );
+        assert!(from_claude_code_hook(&json!({ "hook_event_name": "Stop" }), &Fake).is_none());
     }
 }
