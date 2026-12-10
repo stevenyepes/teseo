@@ -1,6 +1,6 @@
 # teseo CLI
 
-Records agent hook events (session start/end, prompt submitted, agent stopped, needs input) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`). Uploading them (`teseo sync`) is not built yet.
+Records agent hook events (session start/end, prompt submitted, agent stopped, needs input) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`) and `teseo sync` uploads them to the `agent_events` table, from where PowerSync brings them to every device.
 
 ## Install
 
@@ -33,5 +33,14 @@ Add to `~/.claude/settings.json`:
   }
 }
 ```
+
+## Sync
+
+After a `Stop` or `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
+
+- The hook only appends to `events.jsonl`. A sync moves those lines into `events.outbox.jsonl`, uploads them through PostgREST in batches of 500, and removes each batch only after Supabase acknowledges it.
+- Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
+- Offline or signed out, events stay queued and the hook still exits 0. The next sync uploads them.
+- Only one sync runs at a time (`events.sync.lock`). The last background sync's output is in `events.sync.log`, next to the queue.
 
 Codex hooks come next, once its hook event names are confirmed.
