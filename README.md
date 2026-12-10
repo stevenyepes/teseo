@@ -66,7 +66,9 @@ Create an account in the app (any email, no confirmation locally). Open a second
 - `npm run backend:reset` re-applies migrations and wipes data.
 - On a phone or emulator, replace `localhost` in `apps/app/.env.local` with your computer's LAN IP. Native builds need a development build (`npx expo run:ios`), not Expo Go.
 
-For a hosted backend, point the same three `EXPO_PUBLIC_*` values at a Supabase project and a PowerSync instance that use `supabase/migrations` and `powersync/sync-config.yaml`.
+### Hosted backend
+
+Supabase and PowerSync Cloud on their free tiers, so devices sync without Docker running. Setup and how to ship schema changes: [docs/hosting.md](docs/hosting.md).
 
 ## Status
 
