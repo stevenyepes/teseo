@@ -1,0 +1,24 @@
+import { type AndroidSymbol, type SFSymbol, SymbolView } from 'expo-symbols';
+
+/** Material Symbols name (Android, web) with its SF Symbols counterpart (iOS). */
+const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
+  view_kanban: 'rectangle.split.3x1',
+  route: 'point.topleft.down.to.point.bottomright.curvepath',
+  calendar_view_week: 'calendar',
+  add: 'plus',
+  folder: 'folder',
+};
+
+type Props = { name: AndroidSymbol; color: string; size?: number };
+
+export function Icon({ name, color, size = 24 }: Props) {
+  return (
+    <SymbolView
+      name={{ android: name, web: name, ios: SF[name] }}
+      tintColor={color}
+      size={size}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
+  );
+}

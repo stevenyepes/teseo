@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { radius, spacing, type, useColors } from '@/theme';
+
 import { createIdea } from './actions';
 
+type Props = { projectId: string; onSaved?: () => void; autoFocus?: boolean };
+
 /** J1: one line, project preselected, saved locally (works offline). */
-export function QuickCapture({ projectId }: { projectId: string }) {
+export function QuickCapture({ projectId, onSaved, autoFocus }: Props) {
+  const colors = useColors();
   const [title, setTitle] = useState('');
   const [why, setWhy] = useState('');
 
@@ -13,35 +18,47 @@ export function QuickCapture({ projectId }: { projectId: string }) {
     await createIdea(projectId, title.trim(), why.trim() || null);
     setTitle('');
     setWhy('');
+    onSaved?.();
   }
+
+  const input = [
+    styles.input,
+    type.body,
+    { borderColor: colors.line, color: colors.ink, backgroundColor: colors.paper },
+  ];
 
   return (
     <View style={styles.box}>
       <TextInput
-        style={styles.input}
+        style={input}
         placeholder="New idea"
+        placeholderTextColor={colors.ink3}
         value={title}
         onChangeText={setTitle}
         onSubmitEditing={save}
         returnKeyType="done"
+        autoFocus={autoFocus}
       />
       <TextInput
-        style={styles.input}
+        style={input}
         placeholder="Why it matters (optional)"
+        placeholderTextColor={colors.ink3}
         value={why}
         onChangeText={setWhy}
         onSubmitEditing={save}
       />
-      <Pressable style={styles.save} onPress={save}>
-        <Text style={styles.saveText}>Save idea</Text>
+      <Pressable
+        style={[styles.save, { backgroundColor: colors.course }]}
+        onPress={save}
+        accessibilityRole="button">
+        <Text style={[type.label, { color: colors.onCourse }]}>Save idea</Text>
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { gap: 8 },
-  input: { borderWidth: 1, borderColor: '#d0d7de', borderRadius: 8, padding: 10 },
-  save: { alignItems: 'center', padding: 10, borderRadius: 8, backgroundColor: '#1f2937' },
-  saveText: { color: 'white', fontWeight: '600' },
+  box: { gap: spacing.sm },
+  input: { borderWidth: 1, borderRadius: radius.md, padding: spacing.smd },
+  save: { alignItems: 'center', padding: spacing.smd, borderRadius: radius.md },
 });

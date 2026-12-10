@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Stage } from '@/db/schema';
+import { radius, spacing, type, useColors } from '@/theme';
 
 import { bounceBack, moveStage, startTesting, stopTesting } from './actions';
 import type { BoardRow } from './queries';
@@ -30,20 +31,27 @@ function actionsFor(f: BoardRow): Action[] {
 }
 
 export function FeatureCard({ feature }: { feature: BoardRow }) {
+  const colors = useColors();
+  const muted = [type.caption, { color: colors.ink2 }];
   return (
-    <View style={styles.card}>
-      <Text style={styles.title}>{feature.title}</Text>
-      {feature.why ? <Text style={styles.muted}>{feature.why}</Text> : null}
-      {feature.testing_active ? <Text style={styles.live}>● Testing now</Text> : null}
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+      <Text style={[type.label, { color: colors.ink }]}>{feature.title}</Text>
+      {feature.why ? <Text style={muted}>{feature.why}</Text> : null}
+      {feature.testing_active ? (
+        <Text style={[type.caption, { color: colors.testing }]}>● Testing now</Text>
+      ) : null}
       {feature.bounces > 0 ? (
-        <Text style={styles.muted}>
+        <Text style={muted}>
           {feature.bounces} bounce-back{feature.bounces > 1 ? 's' : ''}
         </Text>
       ) : null}
       <View style={styles.actions}>
         {actionsFor(feature).map((a) => (
-          <Pressable key={a.label} style={styles.button} onPress={a.run}>
-            <Text>{a.label}</Text>
+          <Pressable
+            key={a.label}
+            style={[styles.button, { borderColor: colors.line }]}
+            onPress={a.run}>
+            <Text style={[type.caption, { color: colors.ink }]}>{a.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -52,16 +60,12 @@ export function FeatureCard({ feature }: { feature: BoardRow }) {
 }
 
 const styles = StyleSheet.create({
-  card: { gap: 4, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#d0d7de' },
-  title: { fontSize: 16, fontWeight: '600' },
-  muted: { opacity: 0.7 },
-  live: { color: '#16a34a' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  card: { gap: spacing.xs, padding: spacing.smd, borderRadius: radius.md, borderWidth: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   button: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+    paddingHorizontal: spacing.smd,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: '#d0d7de',
   },
 });

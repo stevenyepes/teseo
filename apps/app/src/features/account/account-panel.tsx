@@ -5,26 +5,33 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { db } from '@/db/database';
 import { isBackendConfigured } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
+import { radius, spacing, type, useColors } from '@/theme';
 
 import { useSession } from './use-session';
 
 /** Sign-in and sync status. Hidden detail when no backend is configured. */
 export function AccountPanel() {
+  const colors = useColors();
   const session = useSession();
 
   if (!isBackendConfigured) {
-    return <Text style={styles.muted}>Offline only. Add apps/app/.env.local to enable sync.</Text>;
+    return (
+      <Text style={[type.caption, { color: colors.ink2 }]}>
+        Offline only. Add apps/app/.env.local to enable sync.
+      </Text>
+    );
   }
   return session ? <SyncStatus email={session.user.email ?? 'signed in'} /> : <SignInForm />;
 }
 
 function SyncStatus({ email }: { email: string }) {
+  const colors = useColors();
   const status = useStatus();
   const state = status.connected ? 'Synced' : status.connecting ? 'Connecting…' : 'Offline';
 
   return (
     <View style={styles.row}>
-      <Text testID="sync-status" style={styles.muted}>
+      <Text testID="sync-status" style={[type.caption, { color: colors.ink2 }]}>
         {email} · {state}
       </Text>
       <Pressable
@@ -33,13 +40,17 @@ function SyncStatus({ email }: { email: string }) {
           // Remove this user's rows from the device.
           await db.disconnectAndClear();
         }}>
-        <Text style={styles.link}>Sign out</Text>
+        <Text style={[type.label, { color: colors.course }]}>Sign out</Text>
       </Pressable>
     </View>
   );
 }
 
 function SignInForm() {
+  const colors = useColors();
+  const input = [styles.input, type.body, { borderColor: colors.line, color: colors.ink }];
+  const button = [styles.button, { borderColor: colors.line }];
+  const buttonText = [type.label, { color: colors.ink }];
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +67,8 @@ function SignInForm() {
   return (
     <View style={styles.form}>
       <TextInput
-        style={styles.input}
+        style={input}
+        placeholderTextColor={colors.ink3}
         placeholder="Email"
         autoCapitalize="none"
         autoComplete="email"
@@ -65,31 +77,39 @@ function SignInForm() {
         onChangeText={setEmail}
       />
       <TextInput
-        style={styles.input}
+        style={input}
+        placeholderTextColor={colors.ink3}
         placeholder="Password"
         secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
       <View style={styles.row}>
-        <Pressable style={styles.button} onPress={() => submit('sign-in')}>
-          <Text>Sign in</Text>
+        <Pressable style={button} onPress={() => submit('sign-in')}>
+          <Text style={buttonText}>Sign in</Text>
         </Pressable>
-        <Pressable style={styles.button} onPress={() => submit('sign-up')}>
-          <Text>Create account</Text>
+        <Pressable style={button} onPress={() => submit('sign-up')}>
+          <Text style={buttonText}>Create account</Text>
         </Pressable>
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={[type.caption, { color: colors.danger }]}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  input: { borderWidth: 1, borderColor: '#d0d7de', borderRadius: 8, padding: 10 },
-  button: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#d0d7de' },
-  muted: { opacity: 0.7 },
-  link: { color: '#2563eb' },
-  error: { color: '#dc2626' },
+  form: { gap: spacing.sm },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  input: { borderWidth: 1, borderRadius: radius.md, padding: spacing.smd },
+  button: {
+    paddingHorizontal: spacing.smd,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
 });
