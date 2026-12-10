@@ -33,9 +33,33 @@ Running several AI coding agents in parallel feels productive, but every switch 
 
 Cross-platform: web and mobile, with sync between devices.
 
+## Stack
+
+- **App**: [Expo](https://expo.dev) (React Native + Expo Router) for iOS, Android and web from one TypeScript codebase.
+- **Sync**: [PowerSync](https://www.powersync.com) keeps a local SQLite database on every device and syncs it with Postgres on [Supabase](https://supabase.com). Works offline.
+- **Capture**: `teseo`, a small Rust CLI that Claude Code and git hooks call to record agent and commit events.
+
+## Repository layout
+
+| Path | What |
+| --- | --- |
+| `apps/app` | Expo app |
+| `supabase/migrations` | Postgres schema and row level security |
+| `powersync/sync-rules.yaml` | What syncs to each user |
+| `cli` | Rust hook CLI ([setup](cli/README.md)) |
+
+## Getting started
+
+```bash
+npm install
+npm run web          # app in the browser, works offline
+```
+
+To enable sync, create a Supabase project, run the migration, connect a PowerSync instance to it with `powersync/sync-rules.yaml`, then fill in `apps/app/.env.local` from `.env.example`.
+
 ## Status
 
-Early planning. The tech stack has not been chosen yet.
+Scaffold only: start and end focus blocks with a work mode and output rating. Switch capture, insights and the CLI upload are next.
 
 ## Background
 
