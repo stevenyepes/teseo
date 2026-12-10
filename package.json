@@ -12,7 +12,7 @@
     "typecheck": "npm --workspace apps/app run typecheck",
     "backend:start": "./scripts/local-setup.sh",
     "backend:stop": "docker compose -f powersync/compose.yaml down && supabase stop",
-    "backend:reset": "supabase db reset && ./scripts/local-setup.sh && docker compose -f powersync/compose.yaml restart powersync"
+    "backend:reset": "docker compose -f powersync/compose.yaml stop powersync && supabase db reset && ./scripts/local-setup.sh"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
