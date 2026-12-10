@@ -43,6 +43,40 @@ pub fn claude_code_kind(hook: &str) -> Option<&'static str> {
 /// `context` supplies the git branch and machine name so this stays testable.
 pub fn from_claude_code_hook(input: &Value, context: &impl Context) -> Option<AgentEvent> {
     let kind = claude_code_kind(input.get("hook_event_name")?.as_str()?)?;
+    from_hook("claude-code", kind, input, context)
+}
+
+/// Maps a Codex hook name to an event kind.
+///
+/// Codex has no `Notification` hook: `PermissionRequest` (Codex is about to ask you to approve
+/// a command) is the moment it waits on you. `Interrupt` (you stopped a running turn) ends the
+/// turn without a `Stop` hook, so it also counts as `agent_stopped`.
+///
+/// Hook names: https://developers.openai.com/codex/hooks
+pub fn codex_kind(hook: &str) -> Option<&'static str> {
+    Some(match hook {
+        "SessionStart" => "session_start",
+        "SessionEnd" => "session_end",
+        "UserPromptSubmit" => "prompt_submitted",
+        "Stop" | "Interrupt" => "agent_stopped",
+        "PermissionRequest" => "needs_input",
+        _ => return None,
+    })
+}
+
+/// Builds an event from a Codex hook payload (JSON on stdin).
+pub fn from_codex_hook(input: &Value, context: &impl Context) -> Option<AgentEvent> {
+    let kind = codex_kind(input.get("hook_event_name")?.as_str()?)?;
+    // Codex fires `UserPromptSubmit` for prompts sent to subagents too, under the parent's
+    // session id. Those come from the agent, not from you, so they are not steering.
+    if kind == "prompt_submitted" && input.get("agent_id").is_some_and(|id| !id.is_null()) {
+        return None;
+    }
+    from_hook("codex", kind, input, context)
+}
+
+/// Shared by every agent: both send `session_id` and `cwd` in their hook JSON.
+fn from_hook(tool: &str, kind: &str, input: &Value, context: &impl Context) -> Option<AgentEvent> {
     let session_id = input.get("session_id")?.as_str()?.to_owned();
     let repo_path = input
         .get("cwd")
@@ -52,7 +86,7 @@ pub fn from_claude_code_hook(input: &Value, context: &impl Context) -> Option<Ag
 
     Some(AgentEvent {
         id: Uuid::new_v4(),
-        tool: "claude-code".to_owned(),
+        tool: tool.to_owned(),
         kind: kind.to_owned(),
         session_id,
         repo_path,
@@ -160,6 +194,53 @@ mod tests {
         ] {
             assert_eq!(claude_code_kind(hook), Some(kind));
         }
+    }
+
+    /// Payloads captured from codex-cli 0.176.0 (see `fixtures/codex/README.md`).
+    fn codex_fixture(name: &str) -> Value {
+        let path = format!("{}/fixtures/codex/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn maps_real_codex_payloads() {
+        for (fixture, kind) in [
+            ("session_start", "session_start"),
+            ("user_prompt_submit", "prompt_submitted"),
+            ("permission_request", "needs_input"),
+            ("stop", "agent_stopped"),
+            ("interrupt", "agent_stopped"),
+            ("session_end", "session_end"),
+        ] {
+            let input = codex_fixture(fixture);
+            let event = from_codex_hook(&input, &Fake).unwrap_or_else(|| panic!("{fixture}"));
+            assert_eq!(event.tool, "codex");
+            assert_eq!(event.kind, kind, "{fixture}");
+            assert_eq!(event.session_id, input["session_id"].as_str().unwrap());
+            assert_eq!(event.repo_path.as_deref(), Some("/home/me/teseo"));
+            assert_eq!(event.branch.as_deref(), Some("feat/idea-inbox"));
+        }
+    }
+
+    #[test]
+    fn codex_events_never_store_prompts_or_replies() {
+        for fixture in ["user_prompt_submit", "stop", "permission_request"] {
+            let event = from_codex_hook(&codex_fixture(fixture), &Fake).unwrap();
+            let row = serde_json::to_string(&event).unwrap();
+            for text in ["make a file", "\"hi\"", "touch", "transcript"] {
+                assert!(!row.contains(text), "{fixture} stored {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn ignores_codex_tool_hooks_and_subagent_prompts() {
+        assert!(from_codex_hook(&codex_fixture("pre_tool_use"), &Fake).is_none());
+        let mut subagent = codex_fixture("user_prompt_submit");
+        subagent["agent_id"] = json!("agent_1");
+        assert!(from_codex_hook(&subagent, &Fake).is_none());
+        assert!(from_codex_hook(&json!({ "hook_event_name": "Stop" }), &Fake).is_none());
+        assert!(from_codex_hook(&json!("not an object"), &Fake).is_none());
     }
 
     #[test]
