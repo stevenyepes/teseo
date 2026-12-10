@@ -75,7 +75,7 @@ EXPO_PUBLIC_POWERSYNC_URL=https://<instance-id>.powersync.journeyapps.com
 
 Restart the dev server (`npm run web`), create your account, confirm it, sign in, and add an idea. Open a second browser profile, sign in with the same account, and the idea appears there.
 
-`npm run backend:start` only writes `.env.local` when it does not exist, so it never overwrites the hosted values. To go back to the local Docker backend, rename `.env.local` (for example to `.env.hosted.local`) and run `npm run backend:start`.
+`npm run backend:start` only writes `.env.local` when it does not exist, so it never overwrites the hosted values. To go back to the local Docker backend, move `.env.local` out of `apps/app` (for example to `~/teseo.env.hosted`; Metro tries to compile other `.env.*` files in the app folder) and run `npm run backend:start`.
 
 ## Changing the schema
 
