@@ -8,7 +8,7 @@ Teseo's hosted backend is a Supabase project (Postgres + Auth) and a PowerSync C
 | PowerSync Cloud | Which rows sync to which user | `powersync/sync-config.yaml` |
 | App | The three public `EXPO_PUBLIC_*` values | `apps/app/.env.local` (gitignored) |
 
-Keep the database password and the `powersync_role` password in a password manager. Neither goes in the repo, in `.env.local`, or in chat. The app only needs the project URL and the publishable key, which are public by design (RLS protects the data).
+Keep the database password in a password manager. It never goes in the repo, in `.env.local`, or in chat. The app only needs the project URL and the publishable key, which are public by design (RLS protects the data).
 
 ## Free tier limits
 
@@ -33,9 +33,26 @@ npx supabase db push --remote                    # applies supabase/migrations t
 
 Without `--remote`, `db push` targets the local Docker database. It lists the migrations it will apply and asks before applying them. It records applied migrations in `supabase_migrations.schema_migrations`, so running it again only applies new ones.
 
-## 3. Create the PowerSync database role
+## 3. Configure Auth
 
-In the Supabase dashboard, open **SQL Editor** and run this, with a new random password in place of the placeholder (save it in your password manager first):
+In **Authentication**:
+
+1. **URL Configuration:** set **Site URL** to the Expo web dev server address (`http://localhost:8081`, or whichever port `npm run web` printed) and add it to **Redirect URLs**, so the confirmation email links back to the app.
+2. Create your account from the app (step 5). Confirm the email Supabase sends you.
+3. Then, under **Sign In / Providers**, turn off **Allow new users to sign up**. Teseo is single user; this stops strangers creating accounts with the public key.
+
+## 4. Create the PowerSync Cloud instance
+
+1. Sign in at [dashboard.powersync.com](https://dashboard.powersync.com), create a project and a **Development** instance in a region near the Supabase one.
+2. **Connect Supabase:** authorize your Supabase organization, pick the `teseo` project, and keep the six `public` tables selected. They show **In publication** because the migrations already create the `powersync` publication. Do not select `supabase_migrations.schema_migrations` or anything else. **Review Changes** and apply. PowerSync creates its own replication role (`powersync_<id>`), so no password is needed from you.
+3. **Client Auth:** make sure **Use Supabase Auth** is on and the **JWT Audience** list contains `authenticated` (Supabase puts that in every user token). Leave **Supabase JWT Secret** empty; new projects use signing keys that PowerSync reads from Supabase's JWKS. **Save and Deploy**.
+4. **Sync Streams:** replace the editor contents with the full `powersync/sync-config.yaml`, **Validate**, then **Deploy**. PowerSync Cloud never reads the repo, so this copy is the one that counts.
+5. Click **Connect** in the top bar and copy the instance URL (`https://<instance-id>.powersync.journeyapps.com`).
+
+<details>
+<summary>Manual database connection, without the Supabase integration</summary>
+
+In Supabase **SQL Editor**, with a new random password saved in your password manager:
 
 ```sql
 create role powersync_role with replication bypassrls login password 'REPLACE_ME';
@@ -43,25 +60,11 @@ grant select on all tables in schema public to powersync_role;
 alter default privileges in schema public grant select on tables to powersync_role;
 ```
 
-The `powersync` publication PowerSync replicates from is already created by the migrations. Do not create a second one `for all tables`.
+Then in PowerSync **Database Connection**, Postgres tab: paste Supabase's **Connect → Direct → Direct connection** URI, set the username to `powersync_role` and its password, keep **SSL Mode** `verify-full`, **Test Connection** and **Save Connection**.
 
-## 4. Configure Auth
+</details>
 
-In **Authentication**:
-
-1. **URL Configuration:** set **Site URL** to `http://localhost:8081` (the Expo web dev server) so the confirmation email links back to the app.
-2. Create your account from the app (step 6). Confirm the email Supabase sends you.
-3. Then, under **Sign In / Providers**, turn off **Allow new users to sign up**. Teseo is single user; this stops strangers creating accounts with the public key.
-
-## 5. Create the PowerSync Cloud instance
-
-1. Sign in at [dashboard.powersync.com](https://dashboard.powersync.com), create a project and a **Development** instance in a region near the Supabase one.
-2. **Database Connection**, Postgres tab: in Supabase click **Connect**, choose **Direct** → **Direct connection**, copy the URI and paste it into **URI**. Set **Username** to `powersync_role` and **Password** to its password. Keep **SSL Mode** `verify-full`. **Test Connection**, then **Save Connection**.
-3. **Client Auth:** tick **Use Supabase Auth**. Leave **Supabase JWT Secret** empty (new projects use JWT signing keys, which PowerSync reads from Supabase's JWKS). **Save and Deploy**.
-4. **Sync Streams:** paste the full contents of `powersync/sync-config.yaml`, **Validate**, then **Deploy**.
-5. Click **Connect** in the top bar and copy the instance URL (`https://<instance-id>.powersync.journeyapps.com`).
-
-## 6. Point the app at it
+## 5. Point the app at it
 
 In Supabase, **Project Settings → API Keys**, copy the **publishable** key (`sb_publishable_...`). Never use the secret or `service_role` key in the app.
 
@@ -89,6 +92,8 @@ Restart the dev server (`npm run web`), create your account, confirm it, sign in
 ## Troubleshooting
 
 - **Uploads fail with `permission denied for table`:** a table is missing its grant (see Changing the schema, step 2).
+- **PowerSync 401 `PSYNC_S2105 Unexpected "aud" claim value: "authenticated"`:** add `authenticated` to Client Auth's JWT Audience and **Save and Deploy**.
 - **App signs in but nothing syncs:** check the PowerSync dashboard logs. `Use Supabase Auth` must be on, and the sync config must be deployed.
+- **Still talking to localhost after editing `.env.local`:** Expo reads `EXPO_PUBLIC_*` only at startup; restart `npm run web`.
 - **PowerSync can't connect to the database:** use the **Direct connection** string, not the pooler; the pooler does not support logical replication. Check the `powersync_role` password.
 - **Everything stopped after a quiet week:** restore the paused Supabase project and reactivate the PowerSync instance.
