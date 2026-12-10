@@ -1,14 +1,17 @@
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { DatabaseProvider } from '@/db/provider';
-import { fontAssets } from '@/theme';
+import { CaptureProvider } from '@/features/shell/capture';
+import { fontAssets, useColors } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  const colors = useColors();
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const ready = fontsLoaded || fontError != null;
 
@@ -20,7 +23,16 @@ export default function RootLayout() {
 
   return (
     <DatabaseProvider>
-      <Stack screenOptions={{ title: 'Teseo' }} />
+      <CaptureProvider>
+        <StatusBar style="auto" />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            title: 'Teseo',
+            contentStyle: { backgroundColor: colors.paper },
+          }}
+        />
+      </CaptureProvider>
     </DatabaseProvider>
   );
 }

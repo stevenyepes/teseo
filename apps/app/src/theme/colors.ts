@@ -26,6 +26,7 @@ const palette = {
     onWaiting: '#3A2C05',
     danger: '#B3261E',
     scrim: 'rgba(29, 27, 22, 0.42)',
+    shadow: 'rgba(29, 27, 22, 0.22)',
   },
   dark: {
     paper: '#10140F',
@@ -47,6 +48,7 @@ const palette = {
     onWaiting: '#2A2005',
     danger: '#F2B8B5',
     scrim: 'rgba(0, 0, 0, 0.55)',
+    shadow: 'rgba(0, 0, 0, 0.6)',
   },
 } as const;
 
