@@ -1,0 +1,168 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { Stage } from '@/db/schema';
+import { type Palette, radius, spacing, type, useColors } from '@/theme';
+
+import { bounceBack, moveStage, startTesting, stopTesting } from './actions';
+import { agentLine, type AgentStatus, byAgentAttention } from './agents';
+import type { BoardRow } from './queries';
+
+type Action = { label: string; run: () => Promise<unknown> };
+
+function actionsFor(f: BoardRow): Action[] {
+  const stage = f.stage as Stage;
+  switch (stage) {
+    case 'idea':
+      return [{ label: 'Start discovery', run: () => moveStage(f.id, stage, 'discovery') }];
+    case 'discovery':
+      return [{ label: 'Orchestrate', run: () => moveStage(f.id, stage, 'orchestrating') }];
+    case 'orchestrating':
+      return [{ label: 'Start testing', run: () => startTesting(f.id, stage) }];
+    case 'testing':
+      return [
+        f.testing_active
+          ? { label: 'Testing done', run: () => stopTesting(f.id) }
+          : { label: 'Resume testing', run: () => startTesting(f.id, stage) },
+        { label: 'Found a bug', run: () => bounceBack(f.id) },
+        { label: 'Done', run: () => moveStage(f.id, stage, 'done') },
+      ];
+    default:
+      return [];
+  }
+}
+
+/** Dot colour: what is happening to the feature right now. The status line says it in words. */
+function dotColor(f: BoardRow, agent: AgentStatus | undefined, colors: Palette): string {
+  if (agent?.needsYou) return colors.course;
+  if (agent) return colors.waiting;
+  if (f.stage === 'testing') return colors.testing;
+  if (f.stage === 'discovery') return colors.discovery;
+  return colors.ink3;
+}
+
+function statusLine(f: BoardRow, agent: AgentStatus | undefined, now: number): string | null {
+  const parts: string[] = [];
+  if (agent) parts.push(agentLine(agent, now));
+  else if (f.why) parts.push(f.why);
+  if (f.testing_active) parts.push('Testing now');
+  if (f.bounces > 0) parts.push(`Bounced back ${f.bounces === 1 ? 'once' : `${f.bounces} times`}`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+type Props = {
+  features: BoardRow[];
+  agents: Map<string, AgentStatus>;
+  now: number;
+  /** Narrow web columns stack the pill under the text instead of beside it. */
+  narrow?: boolean;
+};
+
+/** One grouped list (DESIGN.md rule 5): rows split by hairlines, not a card per feature. */
+export function StageList({ features, agents, now, narrow = false }: Props) {
+  const colors = useColors();
+  return (
+    <View style={[styles.list, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+      {byAgentAttention(features, agents).map((f, i) => (
+        <FeatureRow
+          key={f.id}
+          feature={f}
+          agent={agents.get(f.id)}
+          now={now}
+          narrow={narrow}
+          last={i === features.length - 1}
+        />
+      ))}
+    </View>
+  );
+}
+
+type RowProps = {
+  feature: BoardRow;
+  agent: AgentStatus | undefined;
+  now: number;
+  narrow: boolean;
+  last: boolean;
+};
+
+function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
+  const colors = useColors();
+  const needsYou = agent?.needsYou ?? false;
+  const line = statusLine(feature, agent, now);
+  const actions = actionsFor(feature);
+  const pill = needsYou ? <NeedsYouPill /> : null;
+
+  return (
+    <View
+      style={[
+        styles.row,
+        !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+        // A waiting agent stays lit (DESIGN.md rule 4).
+        needsYou && { backgroundColor: colors.courseTint },
+      ]}>
+      <View style={[styles.dot, { backgroundColor: dotColor(feature, agent, colors) }]} />
+      <View style={styles.body}>
+        <Text style={[type.label, { color: colors.ink }]}>{feature.title}</Text>
+        {line ? <Text style={[type.caption, { color: colors.ink2 }]}>{line}</Text> : null}
+        {narrow && pill ? <View style={styles.pillBelow}>{pill}</View> : null}
+        {actions.length ? (
+          <View style={styles.actions}>
+            {actions.map((a) => (
+              <Pressable
+                key={a.label}
+                onPress={a.run}
+                accessibilityRole="button"
+                hitSlop={spacing.xs}
+                style={({ pressed }) => [
+                  styles.action,
+                  { borderColor: colors.line, backgroundColor: pressed ? colors.surface2 : undefined },
+                ]}>
+                <Text style={[type.caption, { color: colors.ink }]}>{a.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      {!narrow && pill}
+    </View>
+  );
+}
+
+function NeedsYouPill() {
+  const colors = useColors();
+  return (
+    <View style={[styles.pill, { backgroundColor: colors.course }]}>
+      <Text style={[type.caption, styles.pillText, { color: colors.onCourse }]}>Needs you</Text>
+    </View>
+  );
+}
+
+const DOT = 10;
+
+const styles = StyleSheet.create({
+  list: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, overflow: 'hidden' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.smd,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.smd,
+  },
+  // Centred on the first line of the title (type.label line height 20).
+  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, marginTop: (20 - DOT) / 2 },
+  body: { flex: 1 },
+  pillBelow: { flexDirection: 'row', marginTop: spacing.xs },
+  pill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs / 2,
+    borderRadius: radius.full,
+    alignSelf: 'flex-start',
+  },
+  pillText: { fontFamily: type.label.fontFamily },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  action: {
+    paddingHorizontal: spacing.smd,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+});
