@@ -28,10 +28,10 @@ From the repo root on your computer:
 ```bash
 npx supabase login                               # opens the browser
 npx supabase link --project-ref <project-ref>    # asks for the database password
-npx supabase db push                             # applies supabase/migrations
+npx supabase db push --remote                    # applies supabase/migrations to the linked project
 ```
 
-`db push` lists the migrations it will apply and asks before applying them. It records applied migrations in `supabase_migrations.schema_migrations`, so running it again only applies new ones.
+Without `--remote`, `db push` targets the local Docker database. It lists the migrations it will apply and asks before applying them. It records applied migrations in `supabase_migrations.schema_migrations`, so running it again only applies new ones.
 
 ## 3. Create the PowerSync database role
 
@@ -82,7 +82,7 @@ Restart the dev server (`npm run web`), create your account, confirm it, sign in
 1. Add a migration in `supabase/migrations/` and test it locally with `npm run backend:reset`.
 2. Grant the Data API access for every new table, as `20261210010000_data_api_grants.sql` does. The local stack has `auto_expose_new_tables: false` to match hosted, so a missing grant fails locally too.
 3. Add a new table to the `powersync` publication (`alter publication powersync add table public.<name>;`) in the same migration.
-4. Apply it to the hosted project: `npx supabase db push`.
+4. Apply it to the hosted project: `npx supabase db push --remote`. Without `--remote` the CLI targets the local Docker database.
 5. If `powersync/sync-config.yaml` changed, paste it into PowerSync **Sync Streams** and **Deploy** again. Deploy the database change first, then the sync config.
 6. Update `apps/app/src/db/schema.ts` and ship the app.
 
