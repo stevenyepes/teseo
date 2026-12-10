@@ -7,7 +7,7 @@ Personal tracker that compares single-tasking with multitasking for software wor
 - `apps/app/`: Expo app (iOS, Android, web) with Expo Router. Screens in `src/app/`, everything else in `src/`.
 - `apps/app/src/db/`: PowerSync local SQLite. `database.native.ts` and `database.web.ts` are picked by Metro per platform; `database.d.ts` types both.
 - `supabase/migrations/`: Postgres schema and row level security. Source of truth for the data model.
-- `powersync/sync-rules.yaml`: which rows sync to which user.
+- `powersync/`: `sync-config.yaml` (which rows sync to which user) and the local self-hosted service (`compose.yaml`, `service.yaml`).
 - `cli/`: Rust `teseo` binary that records Claude Code and git hook events into a local queue.
 
 Data flow: the app reads and writes local SQLite only. PowerSync downloads the user's rows from Postgres, and `SupabaseConnector.uploadData` replays local writes to Supabase, where RLS checks `owner_id`.
@@ -17,6 +17,7 @@ Data flow: the app reads and writes local SQLite only. PowerSync downloads the u
 Run from the repo root unless noted.
 
 - Install: `npm install` (also copies PowerSync web workers into `apps/app/public/@powersync`)
+- Local backend in Docker: `npm run backend:start` (Supabase CLI stack + PowerSync, writes `apps/app/.env.local`), `npm run backend:stop`, `npm run backend:reset`
 - App dev server: `npm run app`, web only: `npm run web`
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`
@@ -38,4 +39,6 @@ Run typecheck and lint for app changes, and the CLI commands for `cli/` changes,
 
 - PowerSync's native SDK needs a development build (`npx expo run:ios`); it does not run in Expo Go.
 - Without `EXPO_PUBLIC_*` values in `apps/app/.env.local` the app runs offline only. That is expected.
+- PowerSync reads `sync-config.yaml` only at startup: run `docker compose -f powersync/compose.yaml restart powersync` after changing it.
+- Local PowerSync stores buckets in a `powersync_storage` database on the Supabase Postgres server, and verifies tokens via Supabase's JWKS (ES256 key in the gitignored `supabase/signing_keys.json`).
 - Do not edit generated `ios/` or `android/` folders; configure native settings in `apps/app/app.json`.

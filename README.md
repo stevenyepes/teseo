@@ -45,21 +45,42 @@ Cross-platform: web and mobile, with sync between devices.
 | --- | --- |
 | `apps/app` | Expo app |
 | `supabase/migrations` | Postgres schema and row level security |
-| `powersync/sync-rules.yaml` | What syncs to each user |
+| `powersync/` | What syncs to each user, plus the local PowerSync Docker setup |
 | `cli` | Rust hook CLI ([setup](cli/README.md)) |
 
 ## Getting started
 
+You need Node 22+ and Docker (Docker Desktop or OrbStack).
+
 ```bash
 npm install
-npm run web          # app in the browser, works offline
+npm run web              # app in the browser, works offline with no backend
 ```
 
-To enable sync, create a Supabase project, run the migration, connect a PowerSync instance to it with `powersync/sync-rules.yaml`, then fill in `apps/app/.env.local` from `.env.example`.
+### Local sync backend (all in Docker)
+
+```bash
+npm run backend:start    # Supabase (Postgres + Auth) and PowerSync, writes apps/app/.env.local
+npm run web              # restart the app so it picks up the new env
+```
+
+Create an account in the app (any email, no confirmation locally). Open a second browser window, sign in with the same account, and blocks sync between them.
+
+| Service | URL |
+| --- | --- |
+| Supabase API | http://localhost:54321 |
+| Supabase Studio (browse tables) | http://localhost:54323 |
+| PowerSync | http://localhost:8080 |
+
+- `npm run backend:stop` stops everything. Data is kept.
+- `npm run backend:reset` re-applies migrations and wipes data.
+- On a phone or emulator, replace `localhost` in `apps/app/.env.local` with your computer's LAN IP. Native builds need a development build (`npx expo run:ios`), not Expo Go.
+
+For a hosted backend, point the same three `EXPO_PUBLIC_*` values at a Supabase project and a PowerSync instance that use `supabase/migrations` and `powersync/sync-config.yaml`.
 
 ## Status
 
-Scaffold only: start and end focus blocks with a work mode and output rating. Switch capture, insights and the CLI upload are next.
+Scaffold: sign in, start and end focus blocks with a work mode and output rating, synced across devices. Switch capture, insights and the CLI upload are next.
 
 ## Background
 
