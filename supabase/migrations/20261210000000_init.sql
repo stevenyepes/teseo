@@ -1,73 +1,103 @@
--- Teseo initial schema.
+-- Teseo v1 schema: features move through stages; raw events are stored and
+-- time states (discovery, testing, steering, waiting, away) are derived from them.
 -- Keep in sync with apps/app/src/db/schema.ts and powersync/sync-config.yaml.
 
 create table public.projects (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   name text not null,
-  color text,
+  -- Repo folder name, used to match hook events to the project.
+  repo_name text,
   created_at timestamptz not null default now(),
   archived_at timestamptz
 );
 
-create table public.tasks (
+create table public.features (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  project_id uuid references public.projects (id) on delete set null,
+  project_id uuid not null references public.projects (id) on delete cascade,
   title text not null,
-  status text not null default 'todo' check (status in ('todo', 'doing', 'done')),
+  -- One-line why it matters.
+  why text,
+  -- Short slug matched against branch names, e.g. idea-inbox.
+  slug text,
+  spec_url text,
+  stage text not null default 'idea'
+    check (stage in ('idea', 'discovery', 'orchestrating', 'testing', 'done')),
+  -- Set by `teseo start <feature>`.
+  repo_path text,
+  branch text,
+  -- PR or commit linked when moved to Done.
+  done_ref text,
   created_at timestamptz not null default now(),
-  completed_at timestamptz
+  stage_changed_at timestamptz not null default now()
 );
 
-create table public.focus_blocks (
+-- Every stage move. testing -> orchestrating is a bounce-back.
+create table public.feature_stage_changes (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  project_id uuid references public.projects (id) on delete set null,
-  task_id uuid references public.tasks (id) on delete set null,
-  mode text not null check (mode in ('single', 'parallel_agents', 'multi_project')),
+  feature_id uuid not null references public.features (id) on delete cascade,
+  from_stage text,
+  to_stage text not null,
+  changed_at timestamptz not null
+);
+
+-- The manual testing toggle: one row per start/stop.
+create table public.testing_sessions (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  feature_id uuid not null references public.features (id) on delete cascade,
   started_at timestamptz not null,
   ended_at timestamptz,
-  agent_count integer not null default 1 check (agent_count >= 0),
-  output_rating smallint check (output_rating between 1 and 5),
-  notes text,
   check (ended_at is null or ended_at >= started_at)
 );
 
-create table public.context_switches (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  focus_block_id uuid references public.focus_blocks (id) on delete set null,
-  from_task_id uuid references public.tasks (id) on delete set null,
-  to_task_id uuid references public.tasks (id) on delete set null,
-  trigger text not null check (trigger in ('self', 'external', 'agent')),
-  switched_at timestamptz not null,
-  resumed_at timestamptz,
-  resume_note text
-);
-
+-- Raw hook events from the teseo CLI. Metadata only: never prompts, code or diffs.
 create table public.agent_events (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  project_id uuid references public.projects (id) on delete set null,
-  task_id uuid references public.tasks (id) on delete set null,
-  source text not null,
-  kind text not null,
-  ref text,
+  tool text not null check (tool in ('claude-code', 'codex')),
+  kind text not null
+    check (kind in ('session_start', 'session_end', 'prompt_submitted', 'agent_stopped', 'needs_input')),
+  session_id text not null,
+  repo_path text,
+  branch text,
+  machine text,
   occurred_at timestamptz not null,
-  payload jsonb
+  -- Resolved link; null means "Unassigned" until fixed on the Today view.
+  feature_id uuid references public.features (id) on delete set null
 );
 
-create index on public.tasks (owner_id, project_id);
-create index on public.focus_blocks (owner_id, started_at desc);
-create index on public.context_switches (owner_id, switched_at desc);
-create index on public.agent_events (owner_id, occurred_at desc);
+-- User corrections layered over derived time (J6). Raw events stay untouched.
+create table public.timeline_overrides (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  -- reassign_session: session_id -> feature_id
+  -- set_range: starts_at..ends_at becomes state (for feature_id)
+  -- delete_range: starts_at..ends_at is not counted
+  kind text not null check (kind in ('reassign_session', 'set_range', 'delete_range')),
+  session_id text,
+  feature_id uuid references public.features (id) on delete cascade,
+  state text check (state in ('discovery', 'testing', 'steering', 'waiting', 'away')),
+  starts_at timestamptz,
+  ends_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index on public.features (owner_id, project_id, stage);
+create index on public.feature_stage_changes (feature_id, changed_at);
+create index on public.testing_sessions (feature_id, started_at);
+create index on public.agent_events (owner_id, occurred_at);
+create index on public.agent_events (session_id);
 
 -- Row level security: every row belongs to exactly one user.
 do $$
 declare t text;
 begin
-  foreach t in array array['projects', 'tasks', 'focus_blocks', 'context_switches', 'agent_events'] loop
+  foreach t in array array[
+    'projects', 'features', 'feature_stage_changes', 'testing_sessions', 'agent_events', 'timeline_overrides'
+  ] loop
     execute format('alter table public.%I enable row level security', t);
     execute format(
       'create policy "owner can do everything" on public.%I for all to authenticated
@@ -78,4 +108,5 @@ end $$;
 
 -- PowerSync replicates from this publication.
 create publication powersync for table
-  public.projects, public.tasks, public.focus_blocks, public.context_switches, public.agent_events;
+  public.projects, public.features, public.feature_stage_changes,
+  public.testing_sessions, public.agent_events, public.timeline_overrides;

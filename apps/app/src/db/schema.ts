@@ -4,103 +4,113 @@ import { column, Schema, Table } from '@powersync/common';
  * Local SQLite schema, mirrored from supabase/migrations.
  *
  * PowerSync adds the `id` column (text uuid) to every table automatically.
- * Timestamps are ISO 8601 strings, booleans are 0/1 integers.
+ * Timestamps are ISO 8601 strings. Time states are derived, never stored.
  */
 
 const projects = new Table(
   {
     owner_id: column.text,
     name: column.text,
-    color: column.text,
+    repo_name: column.text,
     created_at: column.text,
     archived_at: column.text,
   },
   { indexes: { owner: ['owner_id'] } },
 );
 
-const tasks = new Table(
+const features = new Table(
   {
     owner_id: column.text,
     project_id: column.text,
     title: column.text,
-    /** todo | doing | done */
-    status: column.text,
+    why: column.text,
+    slug: column.text,
+    spec_url: column.text,
+    /** idea | discovery | orchestrating | testing | done */
+    stage: column.text,
+    repo_path: column.text,
+    branch: column.text,
+    done_ref: column.text,
     created_at: column.text,
-    completed_at: column.text,
+    stage_changed_at: column.text,
   },
-  { indexes: { project: ['project_id'] } },
+  { indexes: { project_stage: ['project_id', 'stage'] } },
 );
 
-/** A stretch of work tagged with how you were working. */
-const focus_blocks = new Table(
+const feature_stage_changes = new Table(
   {
     owner_id: column.text,
-    project_id: column.text,
-    task_id: column.text,
-    /** single | parallel_agents | multi_project */
-    mode: column.text,
+    feature_id: column.text,
+    from_stage: column.text,
+    to_stage: column.text,
+    changed_at: column.text,
+  },
+  { indexes: { feature: ['feature_id', 'changed_at'] } },
+);
+
+const testing_sessions = new Table(
+  {
+    owner_id: column.text,
+    feature_id: column.text,
     started_at: column.text,
     ended_at: column.text,
-    /** Number of coding agents running during the block. */
-    agent_count: column.integer,
-    /** Self-rated output for the block, 1-5. */
-    output_rating: column.integer,
-    notes: column.text,
   },
-  { indexes: { started: ['started_at'] } },
+  { indexes: { feature: ['feature_id', 'started_at'] } },
 );
 
-/** Moving attention from one task to another. */
-const context_switches = new Table(
-  {
-    owner_id: column.text,
-    focus_block_id: column.text,
-    from_task_id: column.text,
-    to_task_id: column.text,
-    /** self | external | agent */
-    trigger: column.text,
-    switched_at: column.text,
-    /** When work on the new task actually got going (for resumption lag). */
-    resumed_at: column.text,
-    /** One-line "where I left off" note. */
-    resume_note: column.text,
-  },
-  { indexes: { switched: ['switched_at'] } },
-);
-
-/** Events captured automatically by the teseo CLI from agent and git hooks. */
+/** Raw hook events written by the teseo CLI. */
 const agent_events = new Table(
   {
     owner_id: column.text,
-    project_id: column.text,
-    task_id: column.text,
-    /** claude-code | git | other */
-    source: column.text,
-    /** session_start | waiting_input | finished | commit | pr_merged | ... */
+    /** claude-code | codex */
+    tool: column.text,
+    /** session_start | session_end | prompt_submitted | agent_stopped | needs_input */
     kind: column.text,
-    /** Agent session id, commit sha, PR url, etc. */
-    ref: column.text,
+    session_id: column.text,
+    repo_path: column.text,
+    branch: column.text,
+    machine: column.text,
     occurred_at: column.text,
-    /** JSON string with source-specific details. */
-    payload: column.text,
+    feature_id: column.text,
   },
-  { indexes: { occurred: ['occurred_at'] } },
+  { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
+);
+
+/** Corrections layered over the derived timeline. */
+const timeline_overrides = new Table(
+  {
+    owner_id: column.text,
+    /** reassign_session | set_range | delete_range */
+    kind: column.text,
+    session_id: column.text,
+    feature_id: column.text,
+    state: column.text,
+    starts_at: column.text,
+    ends_at: column.text,
+    created_at: column.text,
+  },
+  { indexes: { starts: ['starts_at'] } },
 );
 
 export const AppSchema = new Schema({
   projects,
-  tasks,
-  focus_blocks,
-  context_switches,
+  features,
+  feature_stage_changes,
+  testing_sessions,
   agent_events,
+  timeline_overrides,
 });
 
 export type Database = (typeof AppSchema)['types'];
 export type Project = Database['projects'];
-export type Task = Database['tasks'];
-export type FocusBlock = Database['focus_blocks'];
-export type ContextSwitch = Database['context_switches'];
+export type Feature = Database['features'];
+export type FeatureStageChange = Database['feature_stage_changes'];
+export type TestingSession = Database['testing_sessions'];
 export type AgentEvent = Database['agent_events'];
+export type TimelineOverride = Database['timeline_overrides'];
 
-export type WorkMode = 'single' | 'parallel_agents' | 'multi_project';
-export type SwitchTrigger = 'self' | 'external' | 'agent';
+export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Derived from events, testing sessions and stages; never stored. */
+export type TimeState = 'discovery' | 'testing' | 'steering' | 'waiting' | 'away';
