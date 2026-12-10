@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+*.log
+
+# Rust
+/cli/target/
+
+# Local env and personal Claude instructions
+.env*.local
+CLAUDE.local.md

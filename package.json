@@ -1,0 +1,19 @@
+{
+  "name": "teseo",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "prepare": "husky",
+    "app": "npm --workspace apps/app run start",
+    "web": "npm --workspace apps/app run web",
+    "lint": "npm --workspace apps/app run lint",
+    "typecheck": "npm --workspace apps/app run typecheck"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "husky": "^9.1.7"
+  }
+}
