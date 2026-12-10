@@ -8,6 +8,16 @@ Records agent hook events (session start/end, prompt submitted, agent stopped, n
 cargo install --path cli
 ```
 
+## Sign in
+
+```bash
+teseo login    # Supabase URL, email, password
+teseo whoami
+teseo logout
+```
+
+`teseo login` defaults the URL and anon key to `TESEO_SUPABASE_URL` / `TESEO_SUPABASE_ANON_KEY`, or the app's `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` (for the local stack, `set -a; source apps/app/.env.local; set +a` first). It also takes `--url`, `--anon-key` and `--email`. The password is only sent to Supabase Auth: the CLI stores the URL, anon key and session tokens in `config.json` (mode 0600) in the platform config directory, or at `TESEO_CONFIG`. Access tokens refresh automatically; if the session is revoked, `teseo login` again.
+
 ## Claude Code hooks
 
 Add to `~/.claude/settings.json`:
