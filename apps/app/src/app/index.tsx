@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { FocusBlock, WorkMode } from '@/db/schema';
+import { AccountPanel } from '@/features/account/account-panel';
 import { formatDuration, MODE_LABELS } from '@/features/focus/format';
 import {
   ACTIVE_BLOCK_SQL,
@@ -21,6 +22,7 @@ export default function FocusScreen() {
 
   return (
     <View style={styles.container}>
+      <AccountPanel />
       {current ? (
         <View style={styles.card}>
           <Text style={styles.label}>In focus</Text>
