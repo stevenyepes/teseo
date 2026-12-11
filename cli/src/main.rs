@@ -38,6 +38,9 @@ enum Command {
         anon_key: Option<String>,
         #[arg(long)]
         email: Option<String>,
+        /// Read the password from stdin instead of prompting (for scripts and tests).
+        #[arg(long)]
+        password_stdin: bool,
     },
     /// Sign out and delete the stored session.
     Logout,
@@ -140,7 +143,8 @@ fn run(command: Command) -> Result<()> {
             url,
             anon_key,
             email,
-        } => login(url, anon_key, email),
+            password_stdin,
+        } => login(url, anon_key, email, password_stdin),
         Command::Logout => logout(),
         Command::Whoami => whoami(),
         Command::QueuePath => {
@@ -202,7 +206,12 @@ fn prompt(label: &str, default: Option<&str>) -> Result<String> {
     }
 }
 
-fn login(url: Option<String>, anon_key: Option<String>, email: Option<String>) -> Result<()> {
+fn login(
+    url: Option<String>,
+    anon_key: Option<String>,
+    email: Option<String>,
+    password_stdin: bool,
+) -> Result<()> {
     let path = config::config_path()?;
     // Reuse the previous URL, key and email as defaults when signing in again.
     let previous = config::load(&path).ok().flatten();
@@ -225,7 +234,15 @@ fn login(url: Option<String>, anon_key: Option<String>, email: Option<String>) -
         Some(email) => email,
         None => prompt("Email", default_email.as_deref())?,
     };
-    let password = rpassword::prompt_password("Password: ").context("reading the password")?;
+    let password = if password_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .context("reading the password from stdin")?;
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    } else {
+        rpassword::prompt_password("Password: ").context("reading the password")?
+    };
 
     let tokens = auth::AuthClient::new(&url, &anon_key)
         .sign_in_with_password(&email, &password)

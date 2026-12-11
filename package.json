@@ -2,18 +2,21 @@
   "name": "teseo",
   "private": true,
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "e2e"
   ],
   "scripts": {
     "prepare": "husky",
     "app": "npm --workspace apps/app run start",
     "web": "npm --workspace apps/app run web",
     "lint": "npm --workspace apps/app run lint",
-    "typecheck": "npm --workspace apps/app run typecheck",
+    "typecheck": "npm --workspace apps/app run typecheck && npm --workspace e2e run typecheck",
     "test": "npm --workspace apps/app run test",
     "backend:start": "./scripts/local-setup.sh",
     "backend:stop": "docker compose -f powersync/compose.yaml down && supabase stop",
-    "backend:reset": "docker compose -f powersync/compose.yaml stop powersync && supabase db reset && ./scripts/local-setup.sh"
+    "backend:reset": "docker compose -f powersync/compose.yaml down -v && supabase db reset && ./scripts/local-setup.sh",
+    "test:e2e": "npm --workspace e2e test",
+    "smoke:hosted": "./scripts/smoke-hosted.sh"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+import { repoRoot, SESSION_PREFIX, type Target, TEST_PREFIX } from './target';
+
+export type TestUser = { email: string; password: string; id: string };
+export type TestUsers = { a: TestUser; b?: TestUser };
+
+const usersFile = path.join(repoRoot, 'e2e', '.run', 'users.json');
+
+function client(target: Target, key = target.anonKey): SupabaseClient {
+  return createClient(target.supabaseUrl, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function createLocalUser(target: Target, label: string): Promise<TestUser> {
+  if (!target.secretKey) throw new Error('local target has no secret key');
+  const email = `e2e-${label}-${randomUUID().slice(0, 8)}@example.test`;
+  const password = randomUUID();
+  const { data, error } = await client(target, target.secretKey).auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (error) throw new Error(`creating ${email}: ${error.message}`);
+  return { email, password, id: data.user.id };
+}
+
+/** Local: two fresh users. Hosted: the dedicated test user only. */
+export async function prepareUsers(target: Target): Promise<TestUsers> {
+  let users: TestUsers;
+  if (target.name === 'local') {
+    users = { a: await createLocalUser(target, 'a'), b: await createLocalUser(target, 'b') };
+  } else {
+    const email = process.env.TESEO_E2E_EMAIL;
+    const password = process.env.TESEO_E2E_PASSWORD;
+    if (!email || !password) {
+      throw new Error('TESEO_E2E_EMAIL and TESEO_E2E_PASSWORD are needed for the hosted target');
+    }
+    const { data, error } = await client(target).auth.signInWithPassword({ email, password });
+    if (error) throw new Error(`signing in the hosted test user: ${error.message}`);
+    users = { a: { email, password, id: data.user.id } };
+  }
+  fs.mkdirSync(path.dirname(usersFile), { recursive: true });
+  fs.writeFileSync(usersFile, JSON.stringify(users), { mode: 0o600 });
+  return users;
+}
+
+export function loadUsers(): TestUsers {
+  return JSON.parse(fs.readFileSync(usersFile, 'utf8'));
+}
+
+export function removeUsersFile() {
+  fs.rmSync(usersFile, { force: true });
+}
+
+/** A Supabase client signed in as `user`; every query runs under RLS as that user. */
+export async function signedIn(target: Target, user: TestUser): Promise<SupabaseClient> {
+  const supabase = client(target);
+  const { error } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: user.password,
+  });
+  if (error) throw new Error(`signing in ${user.email}: ${error.message}`);
+  return supabase;
+}
+
+/**
+ * Deletes the rows the tests wrote: projects named `E2E ...` (features, stage
+ * changes and testing sessions cascade) and agent events from `e2e-` sessions.
+ */
+export async function cleanup(target: Target, user: TestUser) {
+  const supabase = await signedIn(target, user);
+  const projects = await supabase.from('projects').delete().like('name', `${TEST_PREFIX} %`);
+  if (projects.error) throw new Error(`cleaning projects: ${projects.error.message}`);
+  const events = await supabase
+    .from('agent_events')
+    .delete()
+    .like('session_id', `${SESSION_PREFIX}%`);
+  if (events.error) throw new Error(`cleaning agent events: ${events.error.message}`);
+  await supabase.auth.signOut();
+}
