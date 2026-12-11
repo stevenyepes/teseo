@@ -158,14 +158,14 @@ Pure functions in `apps/app/src/timeline/`, fed by rows from PowerSync queries, 
 
 Every screen follows `DESIGN.md`; run Impeccable's critique locally before opening the PR (do not upload reports).
 
-### [ ] T3.1 Board restyled to Course map
+### [x] T3.1 Board restyled to Course map ([#11](https://github.com/stevenyepes/teseo/pull/11))
 
 - **Goal:** The board looks like the mockups: five stages as controls on one course, counts in the circles.
 - **Context:** `src/features/board/*`, `DESIGN.md` Signature: Board. Mockups: https://claude.ai/artifact/E9Wn2qkraeU4cpLg8CB7es
 - **Acceptance:** Course header with start triangle and finish double circle; web columns under the course, Android grouped list per stage; "Needs you" pill and `courseTint` row for a feature whose agent waits (from latest `agent_events`); no hardcoded colours; light and dark screenshots.
 - **Depends on:** T0.2. **Scope:** `app`. **Size:** M.
 
-### [ ] T3.2 Capture sheet
+### [x] T3.2 Capture sheet ([#12](https://github.com/stevenyepes/teseo/pull/12))
 
 - **Goal:** J1 in under 10 seconds: bottom sheet, idea field focused, last project preselected, optional why line.
 - **Acceptance:** Opens from the FAB and the rail; saves offline; last project remembered on device; timed manually on Android under 10 s.
