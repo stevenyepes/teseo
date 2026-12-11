@@ -1,5 +1,15 @@
 export { deriveTimeline } from './deriveTimeline';
 export type { Stretch, TimelineInputs, TimelineOptions } from './deriveTimeline';
 export { linkSessions } from './linkSessions';
+export { addDays, dayMetrics, FLIGHT_LEVELS, weekBounds, weekMetrics } from './metrics';
+export type {
+  AttentionTotals,
+  DayMetrics,
+  FlightLevel,
+  LevelMetrics,
+  Metrics,
+  MetricsOptions,
+  WeekMetrics,
+} from './metrics';
 export { localDayBounds } from './time';
 export type * from './types';
