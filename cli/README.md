@@ -1,6 +1,6 @@
 # teseo CLI
 
-Records Claude Code and Codex hook events (session start/end, prompt submitted, agent stopped, needs input) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`). Uploading them (`teseo sync`) is not built yet.
+Records Claude Code and Codex hook events (session start/end, prompt submitted, agent stopped, needs input, subagent started/stopped, and tool activity) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`) and `teseo sync` uploads them to the `agent_events` table, from where PowerSync brings them to every device.
 
 ## Install
 
@@ -29,10 +29,15 @@ Add to `~/.claude/settings.json`:
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }]
   }
 }
 ```
+
+`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going.
 
 ## Codex hooks
 
@@ -63,10 +68,19 @@ Codex has no `Notification` hook, so the event kinds map like this:
 | `needs_input` | `Notification` | `PermissionRequest` (Codex is about to ask you to approve something) |
 | `agent_stopped` | `Stop` | `Stop`, and `Interrupt` when you stop a turn yourself (Codex sends no `Stop` then) |
 | `session_end` | `SessionEnd` | `SessionEnd` (also after 30 idle minutes) |
-| `subagent_started` | | `SubagentStart` |
-| `subagent_stopped` | | `SubagentStop` |
-| `agent_active` | | `PostToolUse`, at most one per session every 5 minutes |
+| `subagent_started` | `SubagentStart` | `SubagentStart` |
+| `subagent_stopped` | `SubagentStop` | `SubagentStop` |
+| `agent_active` | `PostToolUse` | `PostToolUse` (both throttled to one per session every 5 minutes) |
 
 Subagent hooks carry the parent's `session_id`, so subagent work counts toward the session that started it. `agent_active` is a heartbeat: it shows the agent (or a subagent or workflow it runs) is still working during long turns. `PostToolUse` runs after every tool call, so its hook is `async` and Codex never waits for it.
 
 Codex's `needs_input` is narrower than Claude Code's: it only fires for approvals, not for "waiting for your reply" reminders, and it can fire for a request that an automatic reviewer then approves. Codex gives `SessionEnd` a 1 second timeout; the hook only appends a line to the queue, so it fits.
+
+## Sync
+
+After a `Stop` or `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
+
+- The hook only appends to `events.jsonl`. A sync moves those lines into `events.outbox.jsonl`, uploads them through PostgREST in batches of 500, and removes each batch only after Supabase acknowledges it.
+- Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
+- Offline or signed out, events stay queued and the hook still exits 0. The next sync uploads them.
+- Only one sync runs at a time (`events.sync.lock`). The last background sync's output is in `events.sync.log`, next to the queue.

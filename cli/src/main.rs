@@ -4,6 +4,7 @@ mod auth;
 mod config;
 mod event;
 mod queue;
+mod sync;
 
 use std::io::{BufRead, Read, Write};
 
@@ -41,7 +42,7 @@ enum Command {
     Whoami,
     /// Print where queued events are stored.
     QueuePath,
-    /// Upload queued events to Teseo (not implemented yet).
+    /// Upload queued events to Teseo. Hooks also run this in the background.
     Sync,
 }
 
@@ -75,10 +76,22 @@ fn run(command: Command) -> Result<()> {
                 HookTool::ClaudeCode => event::from_claude_code_hook(&json, &event::SystemContext),
                 HookTool::Codex => event::from_codex_hook(&json, &event::SystemContext),
             };
-            match event {
-                Some(event) => queue::append(&event),
-                None => Ok(()),
+            let Some(event) = event else {
+                return Ok(());
+            };
+            let paths = queue::Paths::from_env()?;
+            // Tool calls are frequent: keep one `agent_active` per session per window,
+            // whichever agent sent it.
+            if event.kind == "agent_active"
+                && !queue::claim_activity(&paths, &event.session_id, std::time::SystemTime::now())?
+            {
+                return Ok(());
             }
+            queue::append(&paths, &event)?;
+            if sync::triggers_upload(&event.kind) {
+                sync::spawn_background(&paths)?;
+            }
+            Ok(())
         }
         Command::Login {
             url,
@@ -88,10 +101,10 @@ fn run(command: Command) -> Result<()> {
         Command::Logout => logout(),
         Command::Whoami => whoami(),
         Command::QueuePath => {
-            println!("{}", queue::queue_path()?.display());
+            println!("{}", queue::Paths::from_env()?.queue.display());
             Ok(())
         }
-        Command::Sync => bail!("`teseo sync` is not implemented yet"),
+        Command::Sync => sync_command(),
     }
 }
 
@@ -188,5 +201,26 @@ fn whoami() -> Result<()> {
     println!("user id:  {}", user.id);
     println!("supabase: {}", config.supabase_url);
     println!("config:   {}", path.display());
+    Ok(())
+}
+
+fn sync_command() -> Result<()> {
+    let paths = queue::Paths::from_env()?;
+    let Some(report) = sync::run(&paths)? else {
+        println!("Another sync is running.");
+        return Ok(());
+    };
+    if report.dropped_invalid > 0 {
+        eprintln!(
+            "teseo: dropped {} unreadable queue lines",
+            report.dropped_invalid
+        );
+    }
+    if report.uploaded == 0 {
+        println!("Nothing to sync.");
+    } else {
+        let plural = if report.uploaded == 1 { "" } else { "s" };
+        println!("Uploaded {} event{plural}.", report.uploaded);
+    }
     Ok(())
 }

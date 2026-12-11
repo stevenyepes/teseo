@@ -13,7 +13,8 @@ pub struct AgentEvent {
     /// `claude-code` or `codex`.
     pub tool: String,
     /// `session_start`, `session_end`, `prompt_submitted`, `agent_stopped`, `needs_input`,
-    /// `subagent_started`, `subagent_stopped` or `agent_active`.
+    /// `subagent_started`, `subagent_stopped`, or `agent_active` (a tool call finished;
+    /// the hook records at most one per session every 5 minutes).
     pub kind: String,
     pub session_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,6 +37,9 @@ pub fn claude_code_kind(hook: &str) -> Option<&'static str> {
         "UserPromptSubmit" => "prompt_submitted",
         "Stop" => "agent_stopped",
         "Notification" => "needs_input",
+        "SubagentStart" => "subagent_started",
+        "SubagentStop" => "subagent_stopped",
+        "PostToolUse" => "agent_active",
         _ => return None,
     })
 }
@@ -197,6 +201,9 @@ mod tests {
             ("UserPromptSubmit", "prompt_submitted"),
             ("Stop", "agent_stopped"),
             ("Notification", "needs_input"),
+            ("SubagentStart", "subagent_started"),
+            ("SubagentStop", "subagent_stopped"),
+            ("PostToolUse", "agent_active"),
         ] {
             assert_eq!(claude_code_kind(hook), Some(kind));
         }
