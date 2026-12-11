@@ -5,6 +5,10 @@ node_modules/
 # Rust
 /cli/target/
 
+# Android signing keys (docs/releasing.md): they live in a password manager, never here
+*.jks
+*.keystore
+
 # Local env and personal Claude instructions
 .env*.local
 CLAUDE.local.md
