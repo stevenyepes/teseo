@@ -20,3 +20,19 @@ export type BoardRow = {
   bounces: number;
   testing_active: number;
 };
+
+/**
+ * Latest event of each agent session linked to a feature of the project, since `cutoff`.
+ * A session links by feature id, or by the feature's repo and branch (a `teseo start` link).
+ * The timeline engine (T2.1) replaces this interim rule.
+ */
+export const AGENTS_SQL = `
+  SELECT feature_id, session_id, tool, kind, occurred_at FROM (
+    SELECT f.id AS feature_id, e.session_id, e.tool, e.kind, e.occurred_at,
+      ROW_NUMBER() OVER (PARTITION BY f.id, e.session_id ORDER BY e.occurred_at DESC) AS rn
+    FROM agent_events e
+    JOIN features f ON f.id = e.feature_id
+      OR (e.feature_id IS NULL AND f.repo_path IS NOT NULL AND f.branch IS NOT NULL
+          AND e.repo_path = f.repo_path AND e.branch = f.branch)
+    WHERE f.project_id = ? AND f.stage != 'done' AND e.occurred_at >= ?
+  ) WHERE rn = 1`;
