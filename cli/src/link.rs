@@ -524,6 +524,7 @@ mod tests {
             worktree_path: None,
             branch: branch.map(Into::into),
             machine: None,
+            machine_id: None,
             agent_id: None,
             agent_type: None,
             model: None,

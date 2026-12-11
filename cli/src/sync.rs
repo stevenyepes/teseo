@@ -28,9 +28,9 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The columns we send. Naming them lets PostgREST accept rows where optional
 /// fields are missing, and leaves `owner_id` to its `auth.uid()` default.
-/// The v2 columns (`repo_key` to `detail`) need the V2.1 migration on the server.
+/// The v2 columns need the V2.1 migration on the server, and `machine_id` the V2.7 one.
 const COLUMNS: &str = "id,tool,kind,session_id,repo_path,repo_key,worktree_path,branch,machine,\
-                       agent_id,agent_type,model,detail,occurred_at";
+                       machine_id,agent_id,agent_type,model,detail,occurred_at";
 
 /// Sends one batch; `Ok` means the server stored (or already had) every row.
 pub trait Uploader {
@@ -173,6 +173,9 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     // by the time the events arrive. A failure here never blocks the upload: the
     // engine links events at read time, and the next sync tries again.
     let mut store = Rest::new(&config, token.clone());
+    if let Err(err) = register_machine(&store) {
+        eprintln!("teseo: machine not registered: {err:#}");
+    }
     let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
         Ok(result) => result,
         Err(err) => {
@@ -186,6 +189,29 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     report.linked = linked;
     report.dropped_hidden = dropped_hidden;
     Ok(Some(report))
+}
+
+/// Sends this machine's row now, when signed in (after `teseo machine <name>`).
+pub fn register_machine_now() -> Result<()> {
+    let config_path = config::config_path()?;
+    let Some(mut config) = config::load(&config_path)? else {
+        bail!("not signed in");
+    };
+    let token = auth::access_token(&config_path, &mut config)?;
+    register_machine(&Rest::new(&config, token))
+}
+
+/// Upserts this machine's row, so the app can show its name on agent runs.
+fn register_machine(store: &Rest) -> Result<()> {
+    let host = crate::machine::hostname();
+    let this = crate::machine::ensure(&crate::machine::path()?, host.as_deref())?;
+    let now = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .context("formatting the time")?;
+    store.merge_rows(
+        "machines",
+        &[crate::machine::row(&this, host.as_deref(), &now)],
+    )
 }
 
 /// Links the outbox's repos and branches, then drops events of hidden projects.

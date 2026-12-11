@@ -204,12 +204,21 @@ impl Rest {
     /// Inserts rows, ignoring any whose id already exists (deterministic ids make
     /// a retried or concurrent sync harmless).
     fn post_rows(&self, table: &str, rows: &[Value]) -> Result<()> {
+        self.post_rows_resolving(table, rows, "ignore-duplicates")
+    }
+
+    /// Inserts rows, updating the ones whose id already exists.
+    pub fn merge_rows(&self, table: &str, rows: &[Value]) -> Result<()> {
+        self.post_rows_resolving(table, rows, "merge-duplicates")
+    }
+
+    fn post_rows_resolving(&self, table: &str, rows: &[Value], resolution: &str) -> Result<()> {
         let response = self
             .agent
             .post(format!("{}/{table}?on_conflict=id", self.base))
             .header("apikey", &self.anon_key)
             .header("Authorization", &format!("Bearer {}", self.access_token))
-            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .header("Prefer", &format!("resolution={resolution},return=minimal"))
             .send_json(rows)
             .map_err(offline)?;
         read(response, table).map(|_| ())
