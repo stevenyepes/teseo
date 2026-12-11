@@ -27,7 +27,9 @@ export type BoardRow = {
  * The timeline engine (T2.1) replaces this interim rule.
  */
 export const AGENTS_SQL = `
-  SELECT feature_id, session_id, tool, kind, occurred_at FROM (
+  SELECT feature_id, session_id, tool, kind, occurred_at,
+    (SELECT v.seen_at FROM feature_views v WHERE v.id = feature_id) AS seen_at
+  FROM (
     SELECT f.id AS feature_id, e.session_id, e.tool, e.kind, e.occurred_at,
       ROW_NUMBER() OVER (PARTITION BY f.id, e.session_id ORDER BY e.occurred_at DESC) AS rn
     FROM agent_events e

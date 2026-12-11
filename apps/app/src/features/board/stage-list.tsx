@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Stage } from '@/db/schema';
@@ -34,7 +35,8 @@ function actionsFor(f: BoardRow): Action[] {
 /** Dot colour: what is happening to the feature right now. The status line says it in words. */
 function dotColor(f: BoardRow, agent: AgentStatus | undefined, colors: Palette): string {
   if (agent?.needsYou) return colors.course;
-  if (agent) return colors.waiting;
+  if (agent?.working) return colors.waiting;
+  if (agent?.stopped) return colors.steering;
   if (f.stage === 'testing') return colors.testing;
   if (f.stage === 'discovery') return colors.discovery;
   return colors.ink3;
@@ -101,8 +103,15 @@ function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
       ]}>
       <View style={[styles.dot, { backgroundColor: dotColor(feature, agent, colors) }]} />
       <View style={styles.body}>
-        <Text style={[type.label, { color: colors.ink }]}>{feature.title}</Text>
-        {line ? <Text style={[type.caption, { color: colors.ink2 }]}>{line}</Text> : null}
+        {/* Opening the feature clears its Needs you highlight. */}
+        <Pressable
+          onPress={() => router.push({ pathname: '/feature/[id]', params: { id: feature.id } })}
+          accessibilityRole="link"
+          accessibilityHint="Opens the feature"
+          style={({ pressed }) => [styles.open, pressed && { opacity: 0.6 }]}>
+          <Text style={[type.label, { color: colors.ink }]}>{feature.title}</Text>
+          {line ? <Text style={[type.caption, { color: colors.ink2 }]}>{line}</Text> : null}
+        </Pressable>
         {narrow && pill ? <View style={styles.pillBelow}>{pill}</View> : null}
         {actions.length ? (
           <View style={styles.actions}>
@@ -127,7 +136,7 @@ function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
   );
 }
 
-function NeedsYouPill() {
+export function NeedsYouPill() {
   const colors = useColors();
   return (
     <View style={[styles.pill, { backgroundColor: colors.course }]}>
@@ -150,6 +159,7 @@ const styles = StyleSheet.create({
   // Centred on the first line of the title (type.label line height 20).
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2, marginTop: (20 - DOT) / 2 },
   body: { flex: 1 },
+  open: { alignSelf: 'stretch' },
   pillBelow: { flexDirection: 'row', marginTop: spacing.xs },
   pill: {
     paddingHorizontal: spacing.sm,

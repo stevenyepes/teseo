@@ -7,6 +7,8 @@ const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
   calendar_view_week: 'calendar',
   add: 'plus',
   folder: 'folder',
+  arrow_back: 'chevron.left',
+  open_in_new: 'arrow.up.right.square',
 };
 
 type Props = { name: AndroidSymbol; color: string; size?: number };

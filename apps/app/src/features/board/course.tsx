@@ -13,7 +13,8 @@ const STROKE = 2.5;
 const TRI = { w: 36, h: 32, innerW: 27.5, innerH: 24.4, innerTop: 5.1 };
 
 type Props = {
-  counts: Record<Stage, number>;
+  /** Feature counts inside the controls. Left out on a feature's own course. */
+  counts?: Record<Stage, number>;
   selected: Stage | null;
   onSelect: (stage: Stage) => void;
   /** Stage names under the controls. Off on the web, where the columns below name them. */
@@ -41,9 +42,13 @@ export function Course({ counts, selected, onSelect, labels = true }: Props) {
             onPress={() => onSelect(stage)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={`${name}, ${counts[stage]} feature${counts[stage] === 1 ? '' : 's'}`}
+            accessibilityLabel={
+              counts
+                ? `${name}, ${counts[stage]} feature${counts[stage] === 1 ? '' : 's'}`
+                : name
+            }
             style={({ pressed }) => [styles.cell, { opacity: pressed ? 0.7 : 1 }]}>
-            <Control stage={stage} count={counts[stage]} on={on} colors={colors} />
+            <Control stage={stage} count={counts?.[stage]} on={on} colors={colors} />
             {labels ? (
               <Text
                 numberOfLines={1}
@@ -63,12 +68,13 @@ export function Course({ counts, selected, onSelect, labels = true }: Props) {
   );
 }
 
-type ControlProps = { stage: Stage; count: number; on: boolean; colors: Palette };
+type ControlProps = { stage: Stage; count?: number; on: boolean; colors: Palette };
 
 function Control({ stage, count, on, colors }: ControlProps) {
   const fill = on ? colors.course : colors.paper;
   const ink = on ? colors.onCourse : colors.course;
-  const number = <Text style={[styles.count, { color: ink }]}>{count}</Text>;
+  const number =
+    count === undefined ? null : <Text style={[styles.count, { color: ink }]}>{count}</Text>;
 
   if (stage === 'idea') {
     return (

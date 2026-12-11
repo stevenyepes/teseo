@@ -12,16 +12,20 @@ export type AgentSessionRow = {
   tool: string | null;
   kind: string | null;
   occurred_at: string;
+  /** When this device last opened the feature (feature_views), if ever. */
+  seen_at?: string | null;
 };
 
 export type AgentStatus = {
-  /** An agent stopped and is waiting for input (DESIGN.md rule 4). */
+  /** An agent stopped and is waiting for input, and the feature wasn't opened since (DESIGN.md rule 4). */
   needsYou: boolean;
+  /** Some agent is stopped, whether or not the feature was opened since. */
+  stopped: boolean;
   /** Sessions whose agent is busy after a prompt. */
   working: number;
   /** Tool of the session the status line talks about. */
   tool: string | null;
-  /** When that session stopped (needs you) or last got a prompt (working). */
+  /** When that session stopped or last got a prompt. */
   since: string;
 };
 
@@ -34,35 +38,43 @@ export function toolLabel(tool: string | null): string {
   return (tool && TOOL_LABELS[tool]) ?? 'Agent';
 }
 
-/** Features with an agent that needs you or is working. Idle and ended sessions are left out. */
+/**
+ * Features with an agent that is stopped or working. Idle and ended sessions are left out.
+ *
+ * Opening a feature (feature_views.seen_at) clears "Needs you" for stops that happened
+ * before the visit; a later stop lights it again. The status line names, in order: an
+ * unseen stop, a working agent, a seen stop; the most recent one on ties.
+ */
 export function summarizeAgents(rows: AgentSessionRow[]): Map<string, AgentStatus> {
-  const byFeature = new Map<string, AgentStatus>();
+  const byFeature = new Map<string, AgentStatus & { rank: number }>();
   for (const row of rows) {
     const stopped = STOPPED.has(row.kind ?? '');
     const working = WORKING.has(row.kind ?? '');
     if (!stopped && !working) continue;
+    const unseen = stopped && !(row.seen_at && row.seen_at >= row.occurred_at);
+    const rank = unseen ? 0 : working ? 1 : 2;
 
-    const prev = byFeature.get(row.feature_id);
-    const status: AgentStatus = prev ?? {
+    const status = byFeature.get(row.feature_id) ?? {
       needsYou: false,
+      stopped: false,
       working: 0,
       tool: row.tool,
       since: row.occurred_at,
+      rank,
     };
     if (working) status.working += 1;
-
-    // The line names the most recent stop; without one, the most recent prompt.
-    const leads = stopped
-      ? !status.needsYou || row.occurred_at > status.since
-      : !status.needsYou && (!prev || row.occurred_at > status.since);
-    if (leads) {
+    if (stopped) status.stopped = true;
+    if (unseen) status.needsYou = true;
+    if (rank < status.rank || (rank === status.rank && row.occurred_at > status.since)) {
+      status.rank = rank;
       status.tool = row.tool;
       status.since = row.occurred_at;
     }
-    if (stopped) status.needsYou = true;
     byFeature.set(row.feature_id, status);
   }
-  return byFeature;
+  return new Map(
+    [...byFeature].map(([id, { rank: _rank, ...status }]) => [id, status satisfies AgentStatus]),
+  );
 }
 
 /** Needs you first, then features with working agents; otherwise keep the given order. */
@@ -91,7 +103,8 @@ export function formatSince(since: string, now: number): string {
 /** Status line under a feature title, e.g. "Claude Code · stopped 4 min ago". */
 export function agentLine(status: AgentStatus, now: number): string {
   const since = formatSince(status.since, now);
-  if (status.needsYou) {
+  // A seen stop only leads the line when no agent is working.
+  if (status.needsYou || status.working === 0) {
     return `${toolLabel(status.tool)} · stopped ${since === 'just now' ? since : `${since} ago`}`;
   }
   const who = status.working > 1 ? `${status.working} agents` : toolLabel(status.tool);

@@ -4,7 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing, type, useColors } from '@/theme';
 
-type Props = { title: string; subtitle?: string; children?: ReactNode };
+type Props = {
+  title: string;
+  subtitle?: string;
+  /** Above the title, e.g. a back link. */
+  leading?: ReactNode;
+  children?: ReactNode;
+};
 
 // Concentric rings, offset like a hill on a map. Sizes in px, largest first.
 const RINGS = [360, 290, 225, 165, 110, 60];
@@ -13,7 +19,7 @@ const RINGS = [360, 290, 225, 165, 110, 60];
  * The only place the map texture appears (DESIGN.md rule 2): a `band` header
  * with faint `contour` lines behind the screen title.
  */
-export function HeaderBand({ title, subtitle, children }: Props) {
+export function HeaderBand({ title, subtitle, leading, children }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
 
@@ -45,6 +51,7 @@ export function HeaderBand({ title, subtitle, children }: Props) {
           />
         ))}
       </View>
+      {leading}
       <Text accessibilityRole="header" style={[type.headline, { color: colors.ink }]}>
         {title}
       </Text>
