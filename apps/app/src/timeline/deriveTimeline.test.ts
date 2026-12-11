@@ -190,6 +190,76 @@ describe('deriveTimeline', () => {
     ]);
   });
 
+  it('keeps a long agent run as waiting, however quiet it is', () => {
+    const events = session('s1', 'feat/one', [
+      ['13:00', 'prompt_submitted'],
+      ['13:50', 'agent_stopped'],
+      ['13:52', 'session_end'],
+    ]);
+    expect(run({ events })).toEqual(['13:00-13:50 waiting f1', '13:50-13:52 steering f1']);
+  });
+
+  it('keeps waiting while a subagent runs after the main agent stopped', () => {
+    const events = session('s1', 'feat/one', [
+      ['13:00', 'prompt_submitted'],
+      ['13:01', 'subagent_started'],
+      ['13:02', 'subagent_started'],
+      ['13:05', 'agent_stopped'],
+      ['13:30', 'subagent_stopped'],
+      ['13:40', 'subagent_stopped'],
+      ['13:42', 'prompt_submitted'],
+      ['13:50', 'agent_stopped'],
+    ]);
+    expect(run({ events })).toEqual([
+      '13:00-13:40 waiting f1',
+      '13:40-13:42 steering f1',
+      '13:42-13:50 waiting f1',
+      '13:50-14:05 steering f1',
+    ]);
+  });
+
+  it('ends steering when tool activity shows a permission prompt was answered', () => {
+    const events = session('s1', 'feat/one', [
+      ['13:00', 'prompt_submitted'],
+      ['13:05', 'needs_input'],
+      ['13:07', 'agent_active'],
+      ['13:20', 'agent_stopped'],
+      ['13:21', 'session_end'],
+    ]);
+    expect(run({ events })).toEqual([
+      '13:00-13:05 waiting f1',
+      '13:05-13:07 steering f1',
+      '13:07-13:20 waiting f1',
+      '13:20-13:21 steering f1',
+    ]);
+  });
+
+  it('ignores an agent that needs Steven while he is away if another agent is working', () => {
+    const events = [
+      ...session('s1', 'feat/one', [
+        ['12:00', 'agent_stopped'],
+        ['13:00', 'prompt_submitted'],
+        ['13:05', 'session_end'],
+      ]),
+      ...session('s2', 'feat/two', [
+        ['12:00', 'prompt_submitted'],
+        ['12:45', 'agent_stopped'],
+        ['12:46', 'session_end'],
+      ]),
+    ];
+    expect(run({ events })).toEqual([
+      '12:00-12:15 steering f1',
+      '12:15-12:45 waiting f2',
+      '12:45-13:00 steering f1',
+      '13:00-13:05 waiting f1',
+    ]);
+  });
+
+  it('stops counting a working agent that went silent for longer than the max gap', () => {
+    const events = session('s1', 'feat/one', [['13:00', 'prompt_submitted']]);
+    expect(run({ events }, { maxSessionGapMinutes: 60 })).toEqual(['13:00-14:00 waiting f1']);
+  });
+
   it('closes a session that goes quiet for longer than the max gap instead of counting away', () => {
     const events = session('s1', 'feat/one', [
       ['08:00', 'agent_stopped'],
@@ -202,8 +272,11 @@ describe('deriveTimeline', () => {
   it('stops testing left on at the away threshold', () => {
     const left = [testing('f1', '16:00', null)];
     expect(run({ testingSessions: left })).toEqual(['16:00-16:15 testing f1']);
-    const events = session('s1', 'feat/one', [['16:20', 'prompt_submitted']]);
-    expect(run({ testingSessions: left, events })).toEqual(['16:00-16:35 testing f1']);
+    const events = session('s1', 'feat/one', [
+      ['16:20', 'prompt_submitted'],
+      ['16:25', 'agent_stopped'],
+    ]);
+    expect(run({ testingSessions: left, events })).toEqual(['16:00-16:40 testing f1']);
   });
 
   it('runs open testing up to now while it is still on', () => {
@@ -325,7 +398,7 @@ describe('deriveTimeline', () => {
     });
 
     it('starts the next day at local midnight, using events from before it', () => {
-      expect(run({ events }, {}, '2026-12-11')).toEqual(['00:00-00:05 discovery fd', '00:05-00:20 away -']);
+      expect(run({ events }, {}, '2026-12-11')).toEqual(['00:00-00:20 discovery fd']);
     });
   });
 });
