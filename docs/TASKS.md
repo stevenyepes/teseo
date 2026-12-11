@@ -141,7 +141,7 @@ Pure functions in `apps/app/src/timeline/`, fed by rows from PowerSync queries, 
   - Away threshold is a parameter.
 - **Depends on:** T2.1. **Scope:** `app`. **Size:** L. Split if the PR grows past ~600 lines.
 
-### [ ] T2.3 Metrics and features in flight
+### [x] T2.3 Metrics and features in flight ([#15](https://github.com/stevenyepes/teseo/pull/15))
 
 - **Goal:** The numbers Today and Week show.
 - **Context:** Spec "Metrics and the multitasking question": 15-minute slots labelled 1, 2, 3, 4+ features in flight; missed signal beyond 2 minutes; verdict only with 10 hours at a level.
