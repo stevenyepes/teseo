@@ -190,7 +190,7 @@ Every screen follows `DESIGN.md`; run Impeccable's critique locally before openi
 - **Acceptance:** Assign/reassign a session (writes `reassign_session`), change a stretch's state (`set_range`), drop a stretch (`delete_range`), undo the last override; raw rows never updated.
 - **Depends on:** T3.4. **Scope:** `app`. **Size:** M.
 
-### [ ] T3.6 Week view
+### [x] T3.6 Week view ([#22](https://github.com/stevenyepes/teseo/pull/22))
 
 - **Goal:** J7: the multitasking answer.
 - **Context:** `DESIGN.md` Signature: Week.
