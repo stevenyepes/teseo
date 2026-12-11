@@ -13,6 +13,7 @@ use ureq::Agent;
 
 use crate::config::Config;
 use crate::features::{Feature, Project, Store, TestingSession};
+use crate::link::{LinkBranch, LinkFeature, LinkProject, LinkStore};
 
 pub struct Rest {
     base: String,
@@ -196,6 +197,68 @@ impl Store for Rest {
             self.update_feature(&row.id, &json!({ "branch": Value::Null }))?;
         }
         Ok(())
+    }
+}
+
+impl Rest {
+    /// Inserts rows, ignoring any whose id already exists (deterministic ids make
+    /// a retried or concurrent sync harmless).
+    fn post_rows(&self, table: &str, rows: &[Value]) -> Result<()> {
+        let response = self
+            .agent
+            .post(format!("{}/{table}?on_conflict=id", self.base))
+            .header("apikey", &self.anon_key)
+            .header("Authorization", &format!("Bearer {}", self.access_token))
+            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .send_json(rows)
+            .map_err(offline)?;
+        read(response, table).map(|_| ())
+    }
+}
+
+impl LinkStore for Rest {
+    fn projects(&mut self) -> Result<Vec<LinkProject>> {
+        self.get(
+            "projects",
+            &[
+                ("select", "id,name,repo_name,repo_key,default_branch,hidden"),
+                ("archived_at", "is.null"),
+            ],
+        )
+    }
+
+    fn features(&mut self, project_ids: &[String]) -> Result<Vec<LinkFeature>> {
+        if project_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filter = format!("in.({})", project_ids.join(","));
+        self.get(
+            "features",
+            &[
+                ("select", "id,project_id,slug,stage,repo_path,branch"),
+                ("project_id", &filter),
+            ],
+        )
+    }
+
+    fn branches(&mut self, project_ids: &[String]) -> Result<Vec<LinkBranch>> {
+        if project_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filter = format!("in.({})", project_ids.join(","));
+        self.get(
+            "feature_branches",
+            &[("select", "project_id,branch"), ("project_id", &filter)],
+        )
+    }
+
+    fn upsert_rows(&mut self, table: &str, rows: &[Value]) -> Result<()> {
+        self.post_rows(table, rows)
+    }
+
+    fn patch_row(&mut self, table: &str, id: &str, changes: &Value) -> Result<()> {
+        let filter = format!("eq.{id}");
+        Rest::patch(self, table, &[("id", &filter)], changes)
     }
 }
 

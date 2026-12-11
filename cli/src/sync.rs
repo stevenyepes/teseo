@@ -15,7 +15,9 @@ use ureq::Agent;
 use crate::auth;
 use crate::config::{self, Config};
 use crate::event::AgentEvent;
+use crate::link::{self, Linked};
 use crate::queue::{self, Paths};
+use crate::rest::Rest;
 
 /// Rows per request. Small enough for any request size limit, large enough
 /// that a week offline uploads in a few requests.
@@ -95,6 +97,9 @@ pub struct Report {
     pub uploaded: usize,
     pub remaining: usize,
     pub dropped_invalid: usize,
+    /// Events of hidden projects, dropped before upload.
+    pub dropped_hidden: usize,
+    pub linked: Linked,
 }
 
 /// Moves the queue into the outbox, then uploads the outbox batch by batch,
@@ -163,8 +168,52 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     };
     let token = auth::access_token(&config_path, &mut config)
         .with_context(|| format!("{} events stay queued", queue::pending(paths).unwrap_or(0)))?;
+
+    // Create missing projects, features and branch links first, so the board has them
+    // by the time the events arrive. A failure here never blocks the upload: the
+    // engine links events at read time, and the next sync tries again.
+    let mut store = Rest::new(&config, token.clone());
+    let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
+        Ok(result) => result,
+        Err(err) => {
+            eprintln!("teseo: linking skipped: {err:#}");
+            (Linked::default(), 0)
+        }
+    };
+
     let mut uploader = PostgrestUploader::new(&config, token);
-    upload_outbox(paths, &mut uploader).map(Some)
+    let mut report = upload_outbox(paths, &mut uploader)?;
+    report.linked = linked;
+    report.dropped_hidden = dropped_hidden;
+    Ok(Some(report))
+}
+
+/// Links the outbox's repos and branches, then drops events of hidden projects.
+pub fn link_outbox(
+    paths: &Paths,
+    store: &mut impl link::LinkStore,
+    owner_id: &str,
+) -> Result<(Linked, usize)> {
+    let outbox = queue::read_outbox(paths)?;
+    let now = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .context("formatting the time")?;
+    let linked = link::link(&outbox.events, store, owner_id, &now, &link::Git)?;
+    let keep: Vec<AgentEvent> = outbox
+        .events
+        .iter()
+        .filter(|e| {
+            e.repo_key
+                .as_ref()
+                .is_none_or(|k| !linked.hidden_keys.contains(k))
+        })
+        .cloned()
+        .collect();
+    let dropped = outbox.events.len() - keep.len();
+    if dropped > 0 || outbox.invalid_lines > 0 {
+        queue::write_outbox(paths, &keep)?;
+    }
+    Ok((linked, dropped))
 }
 
 /// Hook events after which a background sync starts: the agent has finished
