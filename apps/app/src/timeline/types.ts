@@ -15,9 +15,9 @@ import type {
 export type EventRow = Pick<AgentEvent, 'id' | 'kind' | 'session_id' | 'repo_path' | 'branch' | 'occurred_at'> &
   /**
    * v2 columns, optional so v1 queries and tests still fit: `repo_key`, the subagent's
-   * `agent_id`, and the `machine` the hook ran on (shown, not used for linking).
+   * `agent_id`, and the `machine` (hostname) and `machine_id` the hook ran on (shown, not used for linking).
    */
-  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id' | 'machine'>>;
+  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id' | 'machine' | 'machine_id'>>;
 export type FeatureRow = Pick<Feature, 'id' | 'project_id' | 'slug' | 'stage' | 'repo_path' | 'branch' | 'stage_changed_at'>;
 export type ProjectRow = Pick<Project, 'id' | 'repo_name'> &
   /** v2 columns, optional so v1 queries and tests still fit. */

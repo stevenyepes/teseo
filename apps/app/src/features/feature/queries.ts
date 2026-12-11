@@ -32,12 +32,13 @@ export const FEATURE_BRANCHES_SQL = `
 
 /**
  * Where agents ran on the feature's branches: each distinct worktree (null for the main
- * checkout) and machine, matched by the project's repo key, or by repo path for the v1
+ * checkout) and machine (its machines name when it has one), matched by the project's repo key, or by repo path for the v1
  * `teseo start` link (features.repo_path and branch).
  */
 export const FEATURE_BRANCH_PLACES_SQL = `
-  SELECT DISTINCT e.branch, e.worktree_path, e.machine
+  SELECT DISTINCT e.branch, e.worktree_path, e.machine, m.name AS machine_name
   FROM agent_events e
+  LEFT JOIN machines m ON m.id = e.machine_id
   WHERE EXISTS (
       SELECT 1 FROM feature_branches fb JOIN projects p ON p.id = fb.project_id
       WHERE fb.feature_id = ?1 AND p.repo_key IS NOT NULL AND e.repo_key = p.repo_key AND e.branch = fb.branch)

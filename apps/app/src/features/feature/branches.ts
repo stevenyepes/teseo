@@ -1,9 +1,9 @@
-import { machineLabel } from '@/features/derived/machine';
+import { machineLabel, type MachineRef } from '@/features/derived/machine';
 
 /** A `feature_branches` row as the feature detail reads it. */
 export type BranchLinkRow = { branch: string; origin: string | null; created_at: string | null };
 /** A place where agent events on one of the feature's branches ran: null is the main checkout. */
-export type BranchPlaceRow = { branch: string | null; worktree_path: string | null; machine?: string | null };
+export type BranchPlaceRow = { branch: string | null; worktree_path: string | null } & MachineRef;
 
 export type BranchRow = {
   branch: string;

@@ -20,6 +20,8 @@ type Props = {
   features: FeatureInfo[];
   /** Project name by id, for "in <project>" on each agent session. */
   projectName?: (id: string) => string | null;
+  /** Machine name by id (machines table), for each agent session's machine. */
+  machineName?: (id: string) => string | null;
   onDone: () => void;
 };
 
@@ -28,7 +30,7 @@ type Props = {
  * are never changed. A stretch with agent sessions is assigned by reassigning those
  * sessions; one without (testing, or a painted range) by painting it for the feature.
  */
-export function StretchEditor({ stretch, sessions, features, projectName, onDone }: Props) {
+export function StretchEditor({ stretch, sessions, features, projectName, machineName, onDone }: Props) {
   const colors = useColors();
   const { start, end, state, featureId } = stretch;
   const run = (action: () => Promise<unknown>) => async () => {
@@ -72,7 +74,7 @@ export function StretchEditor({ stretch, sessions, features, projectName, onDone
         sessions.map((s) => (
           <View key={s.sessionId} style={styles.group}>
             <Text style={[type.section, { color: colors.ink2 }]}>
-              {sessionHeading(s, projectName)}
+              {sessionHeading(s, projectName, machineName)}
             </Text>
             <Text style={[type.caption, { color: colors.ink2 }]}>
               Assigning moves the whole session, every stretch it touched.
@@ -103,9 +105,13 @@ export function StretchEditor({ stretch, sessions, features, projectName, onDone
 }
 
 /** "AGENT ON FEAT/X IN TESEO · STVCLOUDCACHY": the branch, project and machine it ran on. */
-function sessionHeading(s: DaySession, projectName?: (id: string) => string | null): string {
+function sessionHeading(
+  s: DaySession,
+  projectName?: (id: string) => string | null,
+  machineName?: (id: string) => string | null,
+): string {
   const project = s.projectId ? projectName?.(s.projectId) : null;
-  const machine = machineLabel(s);
+  const machine = machineLabel({ machine: s.machine, machine_name: s.machineId ? machineName?.(s.machineId) : null });
   const where = `AGENT ON ${s.branch ?? 'no branch'}${project ? ` IN ${project}` : ''}`;
   return (machine ? `${where} · ${machine}` : where).toUpperCase();
 }

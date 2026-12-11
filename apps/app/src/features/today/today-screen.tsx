@@ -1,3 +1,4 @@
+import { useQuery } from '@powersync/react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -5,6 +6,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, isDay, localDay } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
+import { MACHINES_SQL } from '@/features/derived/machine';
 import { undoOverride } from '@/features/derived/overrides';
 import { type FeatureInfo, useDayTimeline } from '@/features/derived/use-timeline';
 import { formatHours, formatLeadHours } from '@/features/feature/totals';
@@ -38,6 +40,8 @@ export function TodayScreen() {
   const [selected, setSelected] = useState<number | null>(null);
 
   const titles = useMemo(() => new Map(inputs.features.map((f) => [f.id, f.title ?? 'Untitled'])), [inputs.features]);
+  const { data: machines } = useQuery<{ id: string; name: string | null }>(MACHINES_SQL);
+  const machineNames = useMemo(() => new Map(machines.map((m) => [m.id, m.name])), [machines]);
   const projectNames = useMemo(() => new Map(inputs.projects.map((p) => [p.id, p.name])), [inputs.projects]);
   const stretchTitle = (s: RouteStretch) =>
     s.featureId
@@ -99,6 +103,7 @@ export function TodayScreen() {
                     sessions={sessions}
                     features={choices}
                     projectName={(id) => projectNames.get(id) ?? null}
+                    machineName={(id) => machineNames.get(id) ?? null}
                     onDone={() => setSelected(null)}
                   />
                 ) : null

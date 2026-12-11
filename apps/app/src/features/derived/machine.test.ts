@@ -11,6 +11,11 @@ describe('machineLabel', () => {
     expect(machineLabel({ machine: null })).toBeNull();
   });
 
+  it('prefers the name from the machines table', () => {
+    expect(machineLabel({ machine_name: 'Work VDI', machine: 'vdi-042.corp' })).toBe('Work VDI');
+    expect(machineLabel({ machine_name: ' ', machine: 'mac.local' })).toBe('mac');
+  });
+
   it('lists distinct machines', () => {
     expect(machineLabels([{ machine: 'b.local' }, { machine: 'a' }, { machine: 'b' }, {}])).toEqual(['a', 'b']);
   });
