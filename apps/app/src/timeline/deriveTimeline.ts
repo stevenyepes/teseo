@@ -1,0 +1,384 @@
+import type { TimeState } from '../db/schema';
+
+import { linkSessions } from './linkSessions';
+import { localDayBounds, minutes, roundToMinute, systemTimeZone, toIso, toMs } from './time';
+import type {
+  EventRow,
+  FeatureRow,
+  OverrideRow,
+  ProjectRow,
+  SessionLinks,
+  StageChangeRow,
+  TestingSessionRow,
+} from './types';
+
+/** One stretch of a single state. `end` is exclusive. */
+export type Stretch = {
+  start: string;
+  end: string;
+  state: TimeState;
+  featureId: string | null;
+};
+
+export type TimelineInputs = {
+  /** Agent events from a little before the day (a few hours) through its end, so state at midnight is known. */
+  events: readonly EventRow[];
+  features: readonly FeatureRow[];
+  stageChanges: readonly StageChangeRow[];
+  testingSessions: readonly TestingSessionRow[];
+  overrides: readonly OverrideRow[];
+  projects?: readonly ProjectRow[];
+};
+
+export type TimelineOptions = {
+  /** IANA zone that decides where the day starts and ends. Defaults to the device's. */
+  timeZone?: string;
+  /** Minutes without hook events or the testing toggle before time counts as Away. Default 15. */
+  awayThresholdMinutes?: number;
+  /**
+   * A session silent for longer than this is treated as closed until its next event,
+   * so a terminal left open overnight, or an agent that crashed mid-run, does not
+   * fill the night with Away or Waiting. Default 180.
+   */
+  maxSessionGapMinutes?: number;
+  /** Nothing is derived after this instant. Defaults to the current time. */
+  now?: Date | string;
+};
+
+type AgentMode = 'working' | 'idle';
+
+/** A piece of one agent session in which its mode is constant. */
+type Segment = {
+  sessionId: string;
+  start: number;
+  end: number;
+  mode: AgentMode;
+  /** When the agent last stopped and started needing Steven (for idle segments). */
+  idleSince: number;
+  /** When Steven last prompted it. */
+  lastPrompt: number;
+};
+
+type Interval = { start: number; end: number };
+type TestingInterval = Interval & { featureId: string | null };
+type Painted = {
+  start: number;
+  end: number;
+  state: TimeState;
+  featureId: string | null;
+};
+
+const KIND_ORDER = [
+  'session_start',
+  'prompt_submitted',
+  'subagent_started',
+  'agent_active',
+  'needs_input',
+  'subagent_stopped',
+  'agent_stopped',
+  'session_end',
+];
+
+/**
+ * Turns raw facts into ordered, non-overlapping state stretches for one local day.
+ *
+ * Rules (spec "Time states" and "Turning events into time"):
+ * - An agent is working after `prompt_submitted` or `agent_active` (a tool call,
+ *   which also shows a permission prompt was answered), and while any subagent it
+ *   started (`subagent_started` without its `subagent_stopped`) is still running,
+ *   even after its own `agent_stopped`. Otherwise, after `session_start`,
+ *   `agent_stopped` or `needs_input`, it needs Steven.
+ * - A session is open from its first event until `session_end`. A working agent
+ *   stays open until its next event, for at most `maxSessionGapMinutes`. An agent
+ *   that needs Steven stays open until its next event if that comes within
+ *   `maxSessionGapMinutes`, else for the away threshold. Time with no open
+ *   session and no testing is untracked and gets no stretch.
+ * - Steven is present within the away threshold after any hook event or testing
+ *   toggle, and for the whole of a testing session.
+ * - Away only when no agent is working and Steven is not present, so a long
+ *   agent or subagent run counts as Waiting however quiet it is.
+ * - Priority: Testing, then Away, then Discovery (an open session linked to a
+ *   feature in Discovery at that minute), then Steering (some agent needs him
+ *   and he is present), then Waiting (some agent is working).
+ * - Testing left on (no `ended_at`) stops at the away threshold after the last
+ *   hook event or toggle since it started, or at `now` if that is sooner.
+ * - Overrides apply last, oldest first: `set_range` paints a state, `delete_range`
+ *   removes time. `reassign_session` changes linking (see linkSessions).
+ * - Boundaries are rounded to the nearest minute.
+ *
+ * Which feature a stretch belongs to: the testing session's feature; for Discovery
+ * the most recently prompted discovery session; for Steering the agent that has
+ * waited longest; for Waiting the most recently prompted agent. Null means
+ * Unassigned (or Away).
+ */
+export function deriveTimeline(day: string, inputs: TimelineInputs, options: TimelineOptions = {}): Stretch[] {
+  const timeZone = options.timeZone ?? systemTimeZone();
+  const away = minutes(options.awayThresholdMinutes ?? 15);
+  const maxGap = minutes(options.maxSessionGapMinutes ?? 180);
+  const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
+  const bounds = localDayBounds(day, timeZone);
+  const windowEnd = Math.min(bounds.end, now);
+
+  const events = inputs.events
+    .map((e) => ({ ...e, at: toMs(e.occurred_at) }))
+    .filter((e) => Number.isFinite(e.at) && e.session_id)
+    .sort((a, b) => a.at - b.at || KIND_ORDER.indexOf(a.kind ?? '') - KIND_ORDER.indexOf(b.kind ?? ''));
+
+  const links = linkSessions(inputs.events, inputs.features, inputs.overrides, inputs.projects);
+  const segments = buildSegments(events, away, maxGap);
+  const testing = testingIntervals(inputs.testingSessions, events, away, now);
+  const presence = presenceIntervals(events, inputs.testingSessions, testing, away);
+  const stageAt = stageLookup(inputs.features, inputs.stageChanges);
+
+  const cuts = new Set<number>([bounds.start, windowEnd]);
+  for (const i of [...segments, ...testing, ...presence]) cuts.add(i.start).add(i.end);
+  for (const c of inputs.stageChanges) cuts.add(toMs(c.changed_at));
+  const points = [...cuts].filter((t) => t >= bounds.start && t <= windowEnd).sort((a, b) => a - b);
+
+  const painted: Painted[] = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [start, end] = [points[i], points[i + 1]];
+    const state = stateAt(start, {
+      segments,
+      testing,
+      presence,
+      links,
+      stageAt,
+    });
+    if (state) push(painted, { start, end, ...state });
+  }
+
+  const withOverrides = applyOverrides(painted, inputs.overrides, bounds);
+  return finish(withOverrides);
+}
+
+function buildSegments(events: (EventRow & { at: number })[], away: number, maxGap: number): Segment[] {
+  const bySession = new Map<string, (EventRow & { at: number })[]>();
+  for (const e of events) {
+    const list = bySession.get(e.session_id as string) ?? [];
+    list.push(e);
+    bySession.set(e.session_id as string, list);
+  }
+
+  const segments: Segment[] = [];
+  for (const [sessionId, list] of bySession) {
+    let main: AgentMode = 'idle';
+    let subagents = 0;
+    let mode: AgentMode | null = null;
+    let idleSince = list[0].at;
+    let lastPrompt = -Infinity;
+    list.forEach((e, i) => {
+      switch (e.kind) {
+        case 'session_end':
+          subagents = 0;
+          return;
+        case 'session_start':
+          subagents = 0;
+          main = 'idle';
+          break;
+        case 'prompt_submitted':
+          main = 'working';
+          lastPrompt = e.at;
+          break;
+        case 'agent_active':
+          main = 'working';
+          break;
+        case 'subagent_started':
+          subagents += 1;
+          break;
+        case 'subagent_stopped':
+          subagents = Math.max(0, subagents - 1);
+          break;
+        default:
+          // agent_stopped, needs_input: the agent now needs him.
+          main = 'idle';
+      }
+      const effective: AgentMode = main === 'working' || subagents > 0 ? 'working' : 'idle';
+      if (effective === 'idle' && mode !== 'idle') idleSince = e.at;
+      mode = effective;
+
+      const next = list[i + 1];
+      const gap = next ? next.at - e.at : Infinity;
+      let end: number;
+      if (mode === 'working') end = e.at + Math.min(gap, maxGap);
+      else end = next && gap <= maxGap ? next.at : e.at + away;
+      if (end > e.at)
+        segments.push({
+          sessionId,
+          start: e.at,
+          end,
+          mode,
+          idleSince,
+          lastPrompt,
+        });
+    });
+  }
+  return segments;
+}
+
+function testingIntervals(
+  sessions: readonly TestingSessionRow[],
+  events: { at: number }[],
+  away: number,
+  now: number,
+): TestingInterval[] {
+  const out: TestingInterval[] = [];
+  for (const s of sessions) {
+    const start = toMs(s.started_at);
+    if (!Number.isFinite(start)) continue;
+    let end = toMs(s.ended_at);
+    if (!Number.isFinite(end)) {
+      const lastSignal = events.reduce(
+        (last, e) => (e.at >= start && e.at <= now ? Math.max(last, e.at) : last),
+        start,
+      );
+      end = Math.min(now, lastSignal + away);
+    }
+    if (end > start) out.push({ start, end, featureId: s.feature_id ?? null });
+  }
+  return out;
+}
+
+function presenceIntervals(
+  events: { at: number }[],
+  sessions: readonly TestingSessionRow[],
+  testing: TestingInterval[],
+  away: number,
+): Interval[] {
+  const signals = [...events.map((e) => e.at)];
+  for (const s of sessions) signals.push(toMs(s.started_at), toMs(s.ended_at));
+  const raw: Interval[] = signals.filter(Number.isFinite).map((t) => ({ start: t, end: t + away }));
+  raw.push(...testing.map(({ start, end }) => ({ start, end })));
+  raw.sort((a, b) => a.start - b.start);
+
+  const merged: Interval[] = [];
+  for (const i of raw) {
+    const last = merged[merged.length - 1];
+    if (last && i.start <= last.end) last.end = Math.max(last.end, i.end);
+    else merged.push({ ...i });
+  }
+  return merged;
+}
+
+/** Stage of a feature at an instant, from its stage changes, else its current stage. */
+function stageLookup(features: readonly FeatureRow[], changes: readonly StageChangeRow[]) {
+  const current = new Map(features.map((f) => [f.id, f.stage]));
+  const byFeature = new Map<string, { at: number; from: string | null; to: string | null }[]>();
+  for (const c of changes) {
+    if (!c.feature_id) continue;
+    const list = byFeature.get(c.feature_id) ?? [];
+    list.push({ at: toMs(c.changed_at), from: c.from_stage, to: c.to_stage });
+    byFeature.set(c.feature_id, list);
+  }
+  for (const list of byFeature.values()) list.sort((a, b) => a.at - b.at);
+
+  return (featureId: string, at: number): string | null => {
+    const list = byFeature.get(featureId);
+    if (!list || list.length === 0) return current.get(featureId) ?? null;
+    let stage = list[0].from ?? list[0].to;
+    for (const c of list) if (c.at <= at) stage = c.to;
+    return stage;
+  };
+}
+
+function stateAt(
+  t: number,
+  ctx: {
+    segments: Segment[];
+    testing: TestingInterval[];
+    presence: Interval[];
+    links: SessionLinks;
+    stageAt: (featureId: string, at: number) => string | null;
+  },
+): { state: TimeState; featureId: string | null } | null {
+  const inside = (i: Interval) => i.start <= t && t < i.end;
+
+  const tests = ctx.testing.filter(inside).sort((a, b) => b.start - a.start);
+  if (tests.length > 0) return { state: 'testing', featureId: tests[0].featureId };
+
+  const all = ctx.segments.filter(inside);
+  if (all.length === 0) return null;
+  const present = ctx.presence.some(inside);
+  // An agent that needs Steven only counts while he is around to answer it.
+  const open = present ? all : all.filter((s) => s.mode === 'working');
+  if (open.length === 0) return { state: 'away', featureId: null };
+
+  const feature = (s: Segment) => ctx.links.get(s.sessionId) ?? null;
+  const byLatestPrompt = (a: Segment, b: Segment) => b.lastPrompt - a.lastPrompt || b.start - a.start;
+
+  const discovery = open.filter((s) => {
+    const f = feature(s);
+    return f !== null && ctx.stageAt(f, t) === 'discovery';
+  });
+  if (discovery.length > 0)
+    return {
+      state: 'discovery',
+      featureId: feature(discovery.sort(byLatestPrompt)[0]),
+    };
+
+  const idle = open.filter((s) => s.mode === 'idle').sort((a, b) => a.idleSince - b.idleSince);
+  if (idle.length > 0) return { state: 'steering', featureId: feature(idle[0]) };
+
+  return { state: 'waiting', featureId: feature(open.sort(byLatestPrompt)[0]) };
+}
+
+function applyOverrides(base: Painted[], overrides: readonly OverrideRow[], bounds: Interval): Painted[] {
+  let out = base;
+  const ranged = overrides
+    .filter((o) => o.kind === 'set_range' || o.kind === 'delete_range')
+    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+  for (const o of ranged) {
+    const start = Math.max(toMs(o.starts_at), bounds.start);
+    const end = Math.min(toMs(o.ends_at), bounds.end);
+    if (!(end > start)) continue;
+    out = cut(out, start, end);
+    if (o.kind === 'set_range' && o.state) {
+      out.push({
+        start,
+        end,
+        state: o.state as TimeState,
+        featureId: o.feature_id ?? null,
+      });
+      out.sort((a, b) => a.start - b.start);
+    }
+  }
+  return out;
+}
+
+/** Removes [start, end) from every stretch, splitting the ones that straddle it. */
+function cut(stretches: Painted[], start: number, end: number): Painted[] {
+  const out: Painted[] = [];
+  for (const s of stretches) {
+    if (s.end <= start || s.start >= end) out.push(s);
+    else {
+      if (s.start < start) out.push({ ...s, end: start });
+      if (s.end > end) out.push({ ...s, start: end });
+    }
+  }
+  return out;
+}
+
+function push(list: Painted[], next: Painted) {
+  const last = list[list.length - 1];
+  if (last && last.end === next.start && last.state === next.state && last.featureId === next.featureId) {
+    last.end = next.end;
+  } else list.push(next);
+}
+
+function finish(stretches: Painted[]): Stretch[] {
+  const rounded: Painted[] = [];
+  for (const s of stretches) {
+    const r = {
+      ...s,
+      start: roundToMinute(s.start),
+      end: roundToMinute(s.end),
+    };
+    if (r.end > r.start) push(rounded, r);
+  }
+  return rounded.map((s) => ({
+    start: toIso(s.start),
+    end: toIso(s.end),
+    state: s.state,
+    featureId: s.featureId,
+  }));
+}

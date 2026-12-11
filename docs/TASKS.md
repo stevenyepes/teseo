@@ -124,14 +124,14 @@ The CLI lane goes first on purpose: the weekly verdict needs at least 10 hours p
 
 Pure functions in `apps/app/src/timeline/`, fed by rows from PowerSync queries, no React and no database calls inside. Everything derived, nothing stored (spec: Core model, Automatic capture, Metrics).
 
-### [ ] T2.1 Session to feature linking
+### [x] T2.1 Session to feature linking ([#7](https://github.com/stevenyepes/teseo/pull/7))
 
 - **Goal:** Every agent session resolves to a feature or to Unassigned.
 - **Context:** Spec "Linking a session to a feature": repo and branch match a `teseo start` link, then branch contains a feature slug, then Unassigned. `reassign_session` overrides win over all rules.
 - **Acceptance:** `linkSessions(events, features, overrides)` returns session id to feature id or null; table-driven tests for each rule and the override.
 - **Depends on:** T0.1. **Scope:** `app`. **Size:** S.
 
-### [ ] T2.2 Time state derivation
+### [x] T2.2 Time state derivation ([#10](https://github.com/stevenyepes/teseo/pull/10))
 
 - **Goal:** Turn raw facts into a minute-accurate list of state stretches per day.
 - **Context:** Spec "Time states" table and overlap priority Testing, Discovery, Steering, Waiting; Away after 15 minutes without events or toggle; testing auto-stops at the away threshold; `set_range` and `delete_range` overrides.
