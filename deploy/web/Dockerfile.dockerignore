@@ -1,0 +1,9 @@
+**/node_modules
+**/.expo
+**/dist
+**/.env*.local
+apps/app/android
+apps/app/ios
+apps/app/public/@powersync
+.git
+cli/target
