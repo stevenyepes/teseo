@@ -14,3 +14,4 @@ streams:
       - SELECT * FROM testing_sessions WHERE owner_id = auth.user_id()
       - SELECT * FROM agent_events WHERE owner_id = auth.user_id()
       - SELECT * FROM timeline_overrides WHERE owner_id = auth.user_id()
+      - SELECT * FROM feature_branches WHERE owner_id = auth.user_id()
