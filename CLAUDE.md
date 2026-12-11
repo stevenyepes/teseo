@@ -10,6 +10,8 @@ Personal tracker that compares single-tasking with multitasking for software wor
 - `powersync/`: `sync-config.yaml` (which rows sync to which user) and the local self-hosted service (`compose.yaml`, `service.yaml`).
 - `cli/`: Rust `teseo` binary that records Claude Code hook events into a local queue.
 - `e2e/`: Playwright end-to-end suite against the local stack or the hosted backend. See `docs/testing.md`.
+- `deploy/web/`: nginx image for the static web export, deployed to Steven's cluster by Flux.
+- Environments: dev (local stack), beta (merge to `main`), prod (Promote workflow). `apps/app/app.config.ts` picks the Android id and name from `APP_VARIANT`. See `docs/releasing.md`.
 
 Model (v1 spec): features move Idea → Discovery → Orchestrating → Testing → Done. We store raw facts only: `features`, `feature_stage_changes`, `testing_sessions`, `agent_events`, `timeline_overrides`. Time states (discovery, testing, steering, waiting, away) are always derived from those, never stored, and user edits go in `timeline_overrides` instead of changing raw rows.
 
@@ -47,4 +49,5 @@ Run typecheck, lint and tests for app changes, and the CLI commands for `cli/` c
 - PowerSync reads `sync-config.yaml` only at startup: run `docker compose -f powersync/compose.yaml restart powersync` after changing it.
 - Local PowerSync stores buckets in its own Postgres container (`storage` in `powersync/compose.yaml`), so `supabase db reset` can't break it, and verifies tokens via Supabase's JWKS (ES256 key in the gitignored `supabase/signing_keys.json`).
 - Every new table needs explicit grants to `authenticated` and a place in the `powersync` publication; hosted Supabase no longer exposes new tables automatically, and the local stack is set to match. Hosted setup and migrations: `docs/hosting.md`.
-- Do not edit generated `ios/` or `android/` folders; configure native settings in `apps/app/app.json`.
+- Do not edit generated `ios/` or `android/` folders; configure native settings in `apps/app/app.json`, `app.config.ts` or a config plugin in `apps/app/plugins/`.
+- Migrations ship to beta on merge and to prod a release later, while the old prod app may still be on the phone: keep each migration backward compatible for one release.

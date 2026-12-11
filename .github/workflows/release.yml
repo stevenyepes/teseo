@@ -1,0 +1,189 @@
+name: Release (reusable)
+
+# Ships one environment: database and sync config first, then the web image and the Android
+# APK, then a GitHub release that Obtainium installs from. Called by release-beta.yml and
+# promote.yml; see docs/releasing.md for the variables and secrets it reads.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: beta or prod
+        required: true
+        type: string
+      ref:
+        description: Commit to build
+        required: true
+        type: string
+      version:
+        description: App version shown on the phone, e.g. 1.4.0 or 1.4.0-beta.12
+        required: true
+        type: string
+      version_code:
+        description: Android versionCode; must grow with every release of this environment
+        required: true
+        type: number
+      image_tag:
+        description: Tag for ghcr.io/<owner>/teseo-web
+        required: true
+        type: string
+      release_tag:
+        description: Git tag and GitHub release name, e.g. v1.4.0 or beta-12
+        required: true
+        type: string
+      prerelease:
+        required: true
+        type: boolean
+
+env:
+  # BETA_* or PROD_* repository variables.
+  PREFIX: ${{ inputs.environment == 'prod' && 'PROD' || 'BETA' }}
+  APP_VARIANT: ${{ inputs.environment == 'prod' && 'production' || 'beta' }}
+
+jobs:
+  backend:
+    # Environment secrets: SUPABASE_DB_PASSWORD differs between beta and prod.
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Apply migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ vars[format('{0}_SUPABASE_PROJECT_REF', env.PREFIX)] }}
+        run: |
+          test -n "$PROJECT_REF" || { echo "::error::${PREFIX}_SUPABASE_PROJECT_REF is not set"; exit 1; }
+          npx supabase link --project-ref "$PROJECT_REF"
+          npx supabase db push --linked --yes
+      - name: Deploy sync config
+        env:
+          PS_ADMIN_TOKEN: ${{ secrets.PS_ADMIN_TOKEN }}
+          INSTANCE_ID: ${{ vars[format('{0}_POWERSYNC_INSTANCE_ID', env.PREFIX)] }}
+        run: |
+          test -n "$INSTANCE_ID" || { echo "::error::${PREFIX}_POWERSYNC_INSTANCE_ID is not set"; exit 1; }
+          # powersync/ holds the self-hosted service.yaml for the local stack; Cloud gets
+          # only the sync config, from a folder of its own.
+          dir=$(mktemp -d)
+          cp powersync/sync-config.yaml "$dir/"
+          npx -y powersync@0.10.7 deploy sync-config --directory="$dir" --dry-run
+          npx -y powersync@0.10.7 deploy sync-config --directory="$dir"
+
+  web:
+    needs: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/teseo-web:${{ inputs.image_tag }}
+          labels: |
+            org.opencontainers.image.title=teseo-web
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.ref }}
+            org.opencontainers.image.version=${{ inputs.version }}
+          # Public values: the browser downloads them anyway.
+          build-args: |
+            APP_VARIANT=${{ env.APP_VARIANT }}
+            EXPO_PUBLIC_SUPABASE_URL=${{ vars[format('{0}_SUPABASE_URL', env.PREFIX)] }}
+            EXPO_PUBLIC_SUPABASE_ANON_KEY=${{ vars[format('{0}_SUPABASE_ANON_KEY', env.PREFIX)] }}
+            EXPO_PUBLIC_POWERSYNC_URL=${{ vars[format('{0}_POWERSYNC_URL', env.PREFIX)] }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  android:
+    needs: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_VERSION: ${{ inputs.version }}
+      ANDROID_VERSION_CODE: ${{ inputs.version_code }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars[format('{0}_SUPABASE_URL', inputs.environment == 'prod' && 'PROD' || 'BETA')] }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars[format('{0}_SUPABASE_ANON_KEY', inputs.environment == 'prod' && 'PROD' || 'BETA')] }}
+      EXPO_PUBLIC_POWERSYNC_URL: ${{ vars[format('{0}_POWERSYNC_URL', inputs.environment == 'prod' && 'PROD' || 'BETA')] }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - run: npm ci
+      - name: Generate the native project
+        working-directory: apps/app
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: Build the signed APK
+        working-directory: apps/app/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TESEO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TESEO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TESEO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
+          export TESEO_KEYSTORE_PATH="$RUNNER_TEMP/teseo.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$TESEO_KEYSTORE_PATH"
+          # Phones only: one ABI keeps the APK small and the build short.
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+          name=${{ inputs.environment == 'prod' && 'teseo' || 'teseo-beta' }}-${{ inputs.version }}.apk
+          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$name"
+          echo "APK_PATH=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+          rm -f "$TESEO_KEYSTORE_PATH"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ env.APK_PATH }}
+          retention-days: 7
+
+  publish:
+    needs: [web, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          flags=(--repo "${{ github.repository }}" --target "${{ inputs.ref }}" --title "${{ inputs.release_tag }}")
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            flags+=(--prerelease --notes "Beta ${{ inputs.version }} from ${{ inputs.ref }}.")
+          else
+            flags+=(--generate-notes --latest)
+          fi
+          gh release create "${{ inputs.release_tag }}" apk/*.apk "${flags[@]}"

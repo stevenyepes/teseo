@@ -1,0 +1,55 @@
+name: Release beta
+
+# Every push to main that passes CI ships to beta: the beta backend, teseo-beta on the
+# cluster (Flux picks the newest beta-<timestamp>-<sha> image) and a Teseo Beta APK.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-beta
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      image_tag: ${{ steps.plan.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - id: plan
+        run: |
+          sha=$(git rev-parse HEAD)
+          last=$(git tag --list 'v*.*.*' --sort=-version:refname | head -1)
+          base=${last#v}
+          echo "ref=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=${base:-1.0.0}-beta.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=beta-$(date -u +%Y%m%d%H%M%S)-${sha::8}" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: plan
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      packages: write
+    secrets: inherit
+    with:
+      environment: beta
+      ref: ${{ needs.plan.outputs.ref }}
+      version: ${{ needs.plan.outputs.version }}
+      version_code: ${{ github.run_number }}
+      image_tag: ${{ needs.plan.outputs.image_tag }}
+      release_tag: beta-${{ github.run_number }}
+      prerelease: true

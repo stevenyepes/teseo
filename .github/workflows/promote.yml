@@ -1,0 +1,81 @@
+name: Promote to prod
+
+# Run by hand from Actions when beta looks good. Picks the next version from the
+# conventional commits since the last vX.Y.Z (feat → minor, fix/perf → patch, `!` or
+# BREAKING CHANGE → major), then ships main's HEAD to prod and tags it. Running it is the
+# approval: required reviewers on environments need a paid plan for private repos.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Override the inferred bump
+        type: choice
+        default: auto
+        options: [auto, patch, minor, major]
+
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          last=$(git tag --list 'v*.*.*' --sort=-version:refname | head -1)
+          if [ -z "$last" ]; then
+            next=1.0.0
+          else
+            range="$last..HEAD"
+            if [ "$BUMP" = auto ]; then
+              subjects=$(git log "$range" --no-merges --format=%s)
+              bodies=$(git log "$range" --no-merges --format=%b)
+              if [ -z "$subjects" ]; then echo "::error::Nothing new since $last"; exit 1; fi
+              if grep -qE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -q 'BREAKING CHANGE' <<<"$bodies"; then BUMP=major
+              elif grep -qE '^feat(\([^)]*\))?:' <<<"$subjects"; then BUMP=minor
+              else BUMP=patch; fi
+            fi
+            IFS=. read -r major minor patch <<<"${last#v}"
+            case "$BUMP" in
+              major) next="$((major + 1)).0.0" ;;
+              minor) next="$major.$((minor + 1)).0" ;;
+              *) next="$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+          echo "Promoting $(git rev-parse --short HEAD) as v$next (last: ${last:-none})" >> "$GITHUB_STEP_SUMMARY"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: plan
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      packages: write
+    secrets: inherit
+    with:
+      environment: prod
+      ref: ${{ needs.plan.outputs.ref }}
+      version: ${{ needs.plan.outputs.version }}
+      version_code: ${{ github.run_number }}
+      image_tag: ${{ needs.plan.outputs.version }}
+      release_tag: v${{ needs.plan.outputs.version }}
+      prerelease: false
+
+  smoke:
+    needs: release
+    uses: ./.github/workflows/hosted-smoke.yml
+    secrets: inherit
+    with:
+      target: prod

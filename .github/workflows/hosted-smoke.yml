@@ -1,14 +1,25 @@
 name: Hosted smoke test
 
-# Runs the E2E suite against the hosted Supabase + PowerSync Cloud as a dedicated
-# test user. Daily, so breakage shows up early and the free tiers never pause.
+# Runs the E2E suite against a hosted backend (Supabase + PowerSync Cloud) as a dedicated
+# test user. Daily against beta, so breakage shows up early and beta's free tiers never
+# pause (your own use keeps prod awake); promote.yml runs it against prod after each release.
 on:
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        default: beta
+        options: [beta, prod]
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
 
 concurrency:
-  group: hosted-smoke
+  group: hosted-smoke-${{ inputs.target || 'beta' }}
   cancel-in-progress: false
 
 jobs:
@@ -17,18 +28,19 @@ jobs:
     timeout-minutes: 20
     env:
       TESEO_E2E_TARGET: hosted
-      # Public values (repository variables): the app ships them anyway.
-      TESEO_E2E_SUPABASE_URL: ${{ vars.TESEO_E2E_SUPABASE_URL }}
-      TESEO_E2E_ANON_KEY: ${{ vars.TESEO_E2E_ANON_KEY }}
-      TESEO_E2E_POWERSYNC_URL: ${{ vars.TESEO_E2E_POWERSYNC_URL }}
-      # The dedicated test user (repository secrets). Never a real account.
+      # Public values (BETA_* or PROD_* repository variables): the app ships them anyway.
+      TESEO_E2E_SUPABASE_URL: ${{ vars[format('{0}_SUPABASE_URL', inputs.target == 'prod' && 'PROD' || 'BETA')] }}
+      TESEO_E2E_ANON_KEY: ${{ vars[format('{0}_SUPABASE_ANON_KEY', inputs.target == 'prod' && 'PROD' || 'BETA')] }}
+      TESEO_E2E_POWERSYNC_URL: ${{ vars[format('{0}_POWERSYNC_URL', inputs.target == 'prod' && 'PROD' || 'BETA')] }}
+      # The dedicated test user (repository secrets), with the same email and password in
+      # both Supabase projects. Never a real account.
       TESEO_E2E_EMAIL: ${{ secrets.TESEO_E2E_EMAIL }}
       TESEO_E2E_PASSWORD: ${{ secrets.TESEO_E2E_PASSWORD }}
     steps:
       - name: Check configuration
         run: |
           for name in TESEO_E2E_SUPABASE_URL TESEO_E2E_ANON_KEY TESEO_E2E_POWERSYNC_URL TESEO_E2E_EMAIL TESEO_E2E_PASSWORD; do
-            if [ -z "${!name}" ]; then echo "::error::$name is not set (see docs/testing.md)"; missing=1; fi
+            if [ -z "${!name}" ]; then echo "::error::$name is not set (see docs/releasing.md)"; missing=1; fi
           done
           exit ${missing:-0}
       - uses: actions/checkout@v5
