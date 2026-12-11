@@ -9,6 +9,10 @@ const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
   folder: 'folder',
   arrow_back: 'chevron.left',
   open_in_new: 'arrow.up.right.square',
+  chevron_left: 'chevron.left',
+  chevron_right: 'chevron.right',
+  undo: 'arrow.uturn.backward',
+  close: 'xmark',
 };
 
 type Props = { name: AndroidSymbol; color: string; size?: number };
