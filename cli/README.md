@@ -36,9 +36,26 @@ teseo test --bug            # found a bug: stop testing, back to Orchestrating (
 - `teseo test` uses the feature linked with `teseo start`, or else a feature whose slug is a word in the branch name (`feat/idea-inbox` finds `idea-inbox`), like the app's session linking. It moves the feature to Testing if needed. `--done` leaves the feature in Testing; move it to Done in the app.
 - Every stage move writes a `feature_stage_changes` row and leaving Testing ends the testing session, the same rules as the board in the app.
 
+## Install the hooks
+
+```bash
+teseo install-hooks            # Claude Code and Codex, whichever is on this machine
+teseo install-hooks --codex    # only Codex (or --claude-code)
+teseo install-hooks --dry-run  # show the changes only
+teseo install-hooks --uninstall
+```
+
+It shows a diff of each file and asks before writing (`--yes` skips the question). Other settings and hooks stay as they are, the previous file is kept as `<file>.teseo-backup`, and running it again changes nothing. Teseo's entries are the handlers whose command is `<path>/teseo hook <tool>`: a reinstall updates them in place and removes duplicates, and `--uninstall` removes only them.
+
+The hooks call this binary by its absolute path, so agents started from the Dock or another GUI app find it without your shell's `PATH`; pass `--binary` to choose another path. Run it from the installed `teseo`, not a `target/` build. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured.
+
+After installing, Codex asks you to trust the new hooks once (`/hooks` in the CLI, **Settings > Hooks** in the app) and skips them until you do. It asks again only if a hook changes, for example when the binary moves. Claude Code picks the hooks up in new sessions.
+
+The sections below show what it writes.
+
 ## Claude Code hooks
 
-Add to `~/.claude/settings.json`:
+`teseo install-hooks` adds these to `~/.claude/settings.json` (with the binary's full path):
 
 ```json
 {
@@ -59,7 +76,7 @@ Add to `~/.claude/settings.json`:
 
 ## Codex hooks
 
-Add to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). The Codex CLI and the Codex app read the same file, and both ask you to trust new hooks once: `/hooks` in the CLI, or **Settings > Hooks** in the app.
+`teseo install-hooks` adds these to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). The Codex CLI and the Codex app read the same file, and both ask you to trust new hooks once: `/hooks` in the CLI, or **Settings > Hooks** in the app.
 
 ```json
 {
