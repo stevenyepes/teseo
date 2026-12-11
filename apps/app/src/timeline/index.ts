@@ -1,6 +1,7 @@
 export { deriveTimeline } from './deriveTimeline';
 export type { Stretch, TimelineInputs, TimelineOptions } from './deriveTimeline';
-export { linkSessions } from './linkSessions';
+export { linkSessions, linkWork } from './linkSessions';
+export type { WorkLinks } from './linkSessions';
 export { addDays, dayMetrics, featureAttention, FLIGHT_LEVELS, weekBounds, weekMetrics } from './metrics';
 export type {
   AttentionTotals,

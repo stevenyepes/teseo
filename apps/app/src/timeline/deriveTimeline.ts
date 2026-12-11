@@ -1,11 +1,14 @@
 import type { TimeState } from '../db/schema';
 
-import { linkSessions } from './linkSessions';
+import { linkWork } from './linkSessions';
+import { byTimeThenKind } from './order';
 import { localDayBounds, minutes, roundToMinute, systemTimeZone, toIso, toMs } from './time';
 import type {
   EventRow,
+  FeatureBranchRow,
   FeatureRow,
   OverrideRow,
+  ProjectLinks,
   ProjectRow,
   SessionLinks,
   StageChangeRow,
@@ -28,6 +31,8 @@ export type TimelineInputs = {
   testingSessions: readonly TestingSessionRow[];
   overrides: readonly OverrideRow[];
   projects?: readonly ProjectRow[];
+  /** v2 `feature_branches` rows; empty until the app loads them. */
+  featureBranches?: readonly FeatureBranchRow[];
 };
 
 export type TimelineOptions = {
@@ -49,6 +54,10 @@ type AgentMode = 'working' | 'idle';
 
 /** A piece of one agent session in which its mode is constant. */
 export type Segment = {
+  /**
+   * The link key of the work the segment belongs to: the agent session id, or a
+   * `<session id>#<event id>` piece after a branch switch (see linkWork).
+   */
   sessionId: string;
   start: number;
   end: number;
@@ -73,17 +82,6 @@ export type Painted = {
   state: TimeState;
   featureId: string | null;
 };
-
-const KIND_ORDER = [
-  'session_start',
-  'prompt_submitted',
-  'subagent_started',
-  'agent_active',
-  'needs_input',
-  'subagent_stopped',
-  'agent_stopped',
-  'session_end',
-];
 
 /**
  * Turns raw facts into ordered, non-overlapping state stretches for one local day.
@@ -134,6 +132,10 @@ export type DayDerivation = {
   /** Pieces of each agent session with a constant mode (not clipped to the day). */
   segments: Segment[];
   links: SessionLinks;
+  /** Link key to project id, or null outside any known project. */
+  projectLinks: ProjectLinks;
+  /** Event id to the link key of its piece of work. */
+  keys: Map<string, string>;
 };
 
 export function deriveDay(day: string, inputs: TimelineInputs, options: TimelineOptions = {}): DayDerivation {
@@ -144,12 +146,13 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
   const bounds = localDayBounds(day, timeZone);
   const windowEnd = Math.min(bounds.end, now);
 
+  const linked = linkWork(inputs.events, inputs.features, inputs.overrides, inputs.projects, inputs.featureBranches);
+  const links = linked.features;
   const events = inputs.events
-    .map((e) => ({ ...e, at: toMs(e.occurred_at) }))
+    .map((e) => ({ ...e, at: toMs(e.occurred_at), key: linked.keys.get(e.id) ?? (e.session_id as string) }))
     .filter((e) => Number.isFinite(e.at) && e.session_id)
-    .sort((a, b) => a.at - b.at || KIND_ORDER.indexOf(a.kind ?? '') - KIND_ORDER.indexOf(b.kind ?? ''));
+    .sort(byTimeThenKind);
 
-  const links = linkSessions(inputs.events, inputs.features, inputs.overrides, inputs.projects);
   const segments = buildSegments(events, away, maxGap);
   const testing = testingIntervals(inputs.testingSessions, events, away, now);
   const presence = presenceIntervals(events, inputs.testingSessions, testing, away);
@@ -174,11 +177,24 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
   }
 
   const withOverrides = applyOverrides(painted, inputs.overrides, bounds);
-  return { bounds, stretches: finish(withOverrides), segments, links };
+  return {
+    bounds,
+    stretches: finish(withOverrides),
+    segments,
+    links,
+    projectLinks: linked.projects,
+    keys: linked.keys,
+  };
 }
 
-function buildSegments(events: (EventRow & { at: number })[], away: number, maxGap: number): Segment[] {
-  const bySession = new Map<string, (EventRow & { at: number })[]>();
+type TimedEvent = EventRow & { at: number; key: string };
+
+/**
+ * Modes follow the whole agent session, so a branch switch does not reset them, and
+ * each segment belongs to the piece of work of the event that starts it.
+ */
+function buildSegments(events: TimedEvent[], away: number, maxGap: number): Segment[] {
+  const bySession = new Map<string, TimedEvent[]>();
   for (const e of events) {
     const list = bySession.get(e.session_id as string) ?? [];
     list.push(e);
@@ -186,7 +202,7 @@ function buildSegments(events: (EventRow & { at: number })[], away: number, maxG
   }
 
   const segments: Segment[] = [];
-  for (const [sessionId, list] of bySession) {
+  for (const list of bySession.values()) {
     let main: AgentMode = 'idle';
     let subagents = 0;
     let mode: AgentMode | null = null;
@@ -234,7 +250,7 @@ function buildSegments(events: (EventRow & { at: number })[], away: number, maxG
       else end = next && gap <= maxGap ? next.at : e.at + away;
       if (end > e.at)
         segments.push({
-          sessionId,
+          sessionId: e.key,
           start: e.at,
           end,
           mode,
