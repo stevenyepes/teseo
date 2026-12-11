@@ -64,7 +64,10 @@ const agent_events = new Table(
     owner_id: column.text,
     /** claude-code | codex */
     tool: column.text,
-    /** session_start | session_end | prompt_submitted | agent_stopped | needs_input */
+    /**
+     * session_start | session_end | prompt_submitted | agent_stopped | needs_input |
+     * subagent_started | subagent_stopped | agent_active (at most one per session every 5 minutes)
+     */
     kind: column.text,
     session_id: column.text,
     repo_path: column.text,

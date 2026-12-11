@@ -76,6 +76,13 @@ fn run(command: Command) -> Result<()> {
                 return Ok(());
             };
             let paths = queue::Paths::from_env()?;
+            // Tool calls are frequent: keep one `agent_active` per session per window,
+            // whichever agent sent it.
+            if event.kind == "agent_active"
+                && !queue::claim_activity(&paths, &event.session_id, std::time::SystemTime::now())?
+            {
+                return Ok(());
+            }
             queue::append(&paths, &event)?;
             if sync::triggers_upload(&event.kind) {
                 sync::spawn_background(&paths)?;

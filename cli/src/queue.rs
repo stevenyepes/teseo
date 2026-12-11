@@ -8,7 +8,8 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
@@ -28,6 +29,8 @@ pub struct Paths {
     pub sync_stamp: PathBuf,
     /// Output of the last background sync.
     pub sync_log: PathBuf,
+    /// One stamp file per session: when its last `agent_active` event was recorded.
+    pub activity_dir: PathBuf,
 }
 
 impl Paths {
@@ -54,6 +57,7 @@ impl Paths {
             sync_lock: sibling("sync.lock"),
             sync_stamp: sibling("sync.stamp"),
             sync_log: sibling("sync.log"),
+            activity_dir: sibling("activity"),
             queue,
         }
     }
@@ -114,6 +118,70 @@ pub fn move_to_outbox(paths: &Paths) -> Result<usize> {
     queue.seek(SeekFrom::Start(0))?;
     queue.sync_all()?;
     Ok(text.lines().filter(|l| !l.trim().is_empty()).count())
+}
+
+/// `agent_active` is recorded at most this often per session. Tool calls come
+/// seconds apart; one event per window is enough to show the agent is working.
+pub const ACTIVITY_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// Stamp files older than this are deleted by `teseo sync`.
+const ACTIVITY_STAMP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Whether `interval` has passed since the stamp file was last claimed, and if
+/// so claims it now. Costs one `stat` when the slot is taken, so hooks stay fast.
+pub fn claim_slot(stamp: &Path, now: SystemTime, interval: Duration) -> Result<bool> {
+    if let Ok(modified) = fs::metadata(stamp).and_then(|m| m.modified())
+        && now.duration_since(modified).is_ok_and(|age| age < interval)
+    {
+        return Ok(false);
+    }
+    let file = File::create(stamp).with_context(|| format!("writing {}", stamp.display()))?;
+    file.set_modified(now)?;
+    Ok(true)
+}
+
+/// Whether to record an `agent_active` event for this session now.
+pub fn claim_activity(paths: &Paths, session_id: &str, now: SystemTime) -> Result<bool> {
+    fs::create_dir_all(&paths.activity_dir)
+        .with_context(|| format!("creating {}", paths.activity_dir.display()))?;
+    claim_slot(&activity_stamp(paths, session_id), now, ACTIVITY_INTERVAL)
+}
+
+/// Session ids become file names, so keep only safe characters. A hash
+/// suffix keeps two ids that differ only in unsafe characters apart.
+fn activity_stamp(paths: &Paths, session_id: &str) -> PathBuf {
+    let safe: String = session_id
+        .chars()
+        .take(100)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in session_id.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    paths.activity_dir.join(format!("{safe}-{hash:016x}"))
+}
+
+/// Deletes activity stamps of sessions idle for a day. Best effort.
+pub fn prune_activity(paths: &Paths, now: SystemTime) {
+    let Ok(entries) = fs::read_dir(&paths.activity_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let stale = entry.metadata().and_then(|m| m.modified()).is_ok_and(|m| {
+            now.duration_since(m)
+                .is_ok_and(|age| age > ACTIVITY_STAMP_MAX_AGE)
+        });
+        if stale {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// What the outbox holds.
@@ -206,6 +274,31 @@ pub(crate) mod tests {
         assert_eq!(paths.outbox, PathBuf::from("/tmp/t/events.outbox.jsonl"));
         assert_eq!(paths.sync_lock, PathBuf::from("/tmp/t/events.sync.lock"));
         assert_eq!(paths.sync_stamp, PathBuf::from("/tmp/t/events.sync.stamp"));
+    }
+
+    #[test]
+    fn activity_is_claimed_once_per_session_window() {
+        let (_dir, paths) = temp_paths();
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let later = |secs| t0 + Duration::from_secs(secs);
+        assert!(claim_activity(&paths, "s1", t0).unwrap());
+        assert!(!claim_activity(&paths, "s1", later(299)).unwrap());
+        // Another session has its own window.
+        assert!(claim_activity(&paths, "s2", later(10)).unwrap());
+        assert!(claim_activity(&paths, "s1", later(300)).unwrap());
+        // Odd characters in a session id never escape the directory.
+        assert!(claim_activity(&paths, "../../etc/x", t0).unwrap());
+        assert!(claim_activity(&paths, "a/b", t0).unwrap());
+        assert!(claim_activity(&paths, "a_b", t0).unwrap());
+        assert_eq!(fs::read_dir(&paths.activity_dir).unwrap().count(), 5);
+
+        prune_activity(&paths, later(24 * 60 * 60 + 200));
+        let left: Vec<_> = fs::read_dir(&paths.activity_dir).unwrap().collect();
+        assert_eq!(
+            left.len(),
+            1,
+            "only s1, claimed at t0+300, is younger than a day"
+        );
     }
 
     #[test]

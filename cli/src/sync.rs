@@ -5,7 +5,6 @@
 //! lost response never duplicates an event.
 
 use std::fs::{self, OpenOptions};
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
@@ -144,6 +143,8 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
         }
     }
 
+    queue::prune_activity(paths, SystemTime::now());
+
     // Move hook events out of the queue even when we can't upload, so the
     // queue the hooks lock stays small.
     queue::move_to_outbox(paths)?;
@@ -170,26 +171,11 @@ pub fn triggers_upload(kind: &str) -> bool {
     matches!(kind, "agent_stopped" | "session_end")
 }
 
-/// Whether a background sync is due, and if so records that one is starting.
-/// Uses the stamp file's modification time, so it costs one `stat` on the hook path.
-pub fn claim_background_slot(stamp: &Path, now: SystemTime) -> Result<bool> {
-    if let Ok(modified) = fs::metadata(stamp).and_then(|m| m.modified())
-        && now
-            .duration_since(modified)
-            .is_ok_and(|age| age < MIN_INTERVAL)
-    {
-        return Ok(false);
-    }
-    let file = fs::File::create(stamp).with_context(|| format!("writing {}", stamp.display()))?;
-    file.set_modified(now)?;
-    Ok(true)
-}
-
 /// Starts `teseo sync` in the background, detached from the hook, at most once
 /// a minute. Returns right after the spawn; the sync's output goes to the sync log.
 pub fn spawn_background(paths: &Paths) -> Result<bool> {
     paths.ensure_dir()?;
-    if !claim_background_slot(&paths.sync_stamp, SystemTime::now())? {
+    if !queue::claim_slot(&paths.sync_stamp, SystemTime::now(), MIN_INTERVAL)? {
         return Ok(false);
     }
     let log = fs::File::create(&paths.sync_log)
@@ -314,10 +300,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let stamp = dir.path().join("events.sync.stamp");
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        assert!(claim_background_slot(&stamp, t0).unwrap());
-        assert!(!claim_background_slot(&stamp, t0 + Duration::from_secs(59)).unwrap());
-        assert!(claim_background_slot(&stamp, t0 + Duration::from_secs(60)).unwrap());
-        assert!(!claim_background_slot(&stamp, t0 + Duration::from_secs(61)).unwrap());
+        let claim = |t| queue::claim_slot(&stamp, t, MIN_INTERVAL).unwrap();
+        assert!(claim(t0));
+        assert!(!claim(t0 + Duration::from_secs(59)));
+        assert!(claim(t0 + Duration::from_secs(60)));
+        assert!(!claim(t0 + Duration::from_secs(61)));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # teseo CLI
 
-Records agent hook events (session start/end, prompt submitted, agent stopped, needs input) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`) and `teseo sync` uploads them to the `agent_events` table, from where PowerSync brings them to every device.
+Records agent hook events (session start/end, prompt submitted, agent stopped, needs input, subagent started/stopped, and tool activity) with the repo, branch and machine, so Teseo can derive discovery, steering and waiting time without tagging. It never stores prompts, code or diffs. Events go to a local JSONL queue (`teseo queue-path`) and `teseo sync` uploads them to the `agent_events` table, from where PowerSync brings them to every device.
 
 ## Install
 
@@ -29,10 +29,15 @@ Add to `~/.claude/settings.json`:
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }]
   }
 }
 ```
+
+`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going.
 
 ## Sync
 
