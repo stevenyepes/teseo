@@ -103,7 +103,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 
 - **Goal:** every agent run says which machine it ran on, by a name Steven chose.
 - **Context:** spec "Domain model", Machine. Hooks already send the hostname as `agent_events.machine`, but a Mac's hostname changes with the network.
-- **Acceptance:** additive migration with a `machines` table (`id`, `owner_id`, `name`, `os`, `hostname`, `last_seen_at`; RLS, grants, publication, sync config, local schema) and `agent_events.machine_id`; `teseo login` makes a stable machine id (UUID v4) once and asks for a friendly name (default: the hostname), kept in the CLI config; `teseo machine <name>` renames it; hooks add `machine_id` to events; sync upserts the `machines` row before uploading; v1 events with only `machine` still show their hostname.
+- **Acceptance:** additive migration with a `machines` table (`id`, `owner_id`, `name`, `os`, `hostname`, `last_seen_at`; RLS, grants, publication, sync config, local schema) and `agent_events.machine_id`; the CLI makes a stable machine id (UUID v4) on first use (login or the first hook), named after the hostname, kept in `machine.json` next to the config; `teseo login` prints the name; `teseo machine <name>` renames it and updates the row right away; hooks add `machine_id` to events; sync upserts the `machines` row before uploading; v1 events with only `machine` still show their hostname.
 - **Depends on:** V2.4 (same sync code). **Scope:** `db`, `cli`. **Size:** S. Requested by Steven 2026-12-11.
 
 ### Waves and merge order

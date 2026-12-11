@@ -31,8 +31,12 @@ pub struct AgentEvent {
     pub worktree_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The hostname, as git and the shell report it today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// The machine's stable id (`machine.json`), set by the hook command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_id: Option<Uuid>,
     /// Set when the hook fired inside a subagent or teammate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
@@ -136,6 +140,7 @@ fn from_hook(tool: &str, kind: &str, input: &Value, context: &impl Context) -> O
         worktree_path,
         branch,
         machine: context.machine(),
+        machine_id: None,
         agent_id: code(input, "agent_id"),
         agent_type: code(input, "agent_type"),
         model: code(input, "model"),
