@@ -49,6 +49,10 @@ Two machines, or two syncs, creating the same row then write the same id, and th
 
 `main`, `master`, `develop`, `release/*`, the project's `default_branch`, and detached HEAD. Their sessions count toward the project as "Unassigned in <project>".
 
+### Link keys (V2.3)
+
+The engine links pieces of work, not whole sessions. A session is split where its main agent switches branch; the first piece's key is the session id, later pieces are `<session id>#<id of their first event>`. A subagent reporting another repo or branch (its own worktree) gets a piece of its own. `reassign_session` overrides take a piece key (that piece only) or a session id (every piece); Today's Assign writes the piece key. `deriveDay` returns `links` and `projectLinks` by piece key.
+
 ### Titles from branches
 
 Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `claude/`, `codex/` or `worktree-`, then dashes and underscores become spaces and the first letter is capitalised: `feat/idea-inbox` is "Idea inbox". Set `title_generated = true`.
@@ -68,7 +72,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 - **Acceptance:** events carry `repo_key`, `repo_path` (main checkout via `git rev-parse --path-format=absolute --git-common-dir`), `worktree_path`, `agent_id`, `agent_type`, `model`, `detail`; `teseo ignore <path or remote glob>` and `teseo unignore` stored in the CLI config, and ignored events are dropped before they are queued; uploads send the new columns; hooks still exit 0 on anything unexpected; unit tests cover remote URL normalisation, worktree detection and ignore matching.
 - **Depends on:** none to build; V2.1 merged before it ships, since uploads send the new columns. **Scope:** `cli`. **Size:** M.
 
-### [ ] V2.3 Engine: link by repo key and branch
+### [x] V2.3 Engine: link by repo key and branch
 
 - **Goal:** sessions link to features and projects by the v2 rules.
 - **Context:** `apps/app/src/timeline/linkSessions.ts`, spec "Auto-linking rules" 4 to 7.
@@ -85,7 +89,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 ### [ ] V2.5 App: auto-created projects and features
 
 - **Goal:** Steven can see and fix what was created for him.
-- **Acceptance:** auto-created projects and features are marked; features with `title_generated` show a "name me" mark until renamed; rename clears it; merge two features (moves branch links and writes `reassign_session` overrides, never edits raw events); hide a project; feature detail lists its branches and worktrees; Today shows "Unassigned in <project>".
+- **Acceptance:** auto-created projects and features are marked; features with `title_generated` show a "name me" mark until renamed; rename clears it; merge two features (moves branch links and writes `reassign_session` overrides, never edits raw events); hide a project; feature detail lists its branches and worktrees; Today shows "Unassigned in <project>" (from `DaySession.projectId`); the timeline queries load `agent_events.repo_key` and `agent_id`, `projects.repo_key` and `default_branch`, and `feature_branches` into `TimelineInputs`.
 - **Depends on:** V2.1, V2.3. **Scope:** `app`. **Size:** M.
 
 ### [ ] V2.6 End-to-end check and docs
