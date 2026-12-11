@@ -121,6 +121,17 @@ impl Store for Rest {
         )
     }
 
+    fn projects(&mut self) -> Result<Vec<Project>> {
+        self.get(
+            "projects",
+            &[
+                ("select", "id,name,repo_name"),
+                ("archived_at", "is.null"),
+                ("order", "name.asc"),
+            ],
+        )
+    }
+
     fn features(&mut self, project_ids: &[String]) -> Result<Vec<Feature>> {
         if project_ids.is_empty() {
             return Ok(Vec::new());

@@ -12,6 +12,7 @@ import {
   type TextStyle,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Stage } from '@/db/schema';
@@ -26,7 +27,8 @@ import { Icon } from '@/features/shell/icon';
 import { divider, List, MainButton, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { radius, spacing, stateLine, type, useColors } from '@/theme';
 
-import { type FeatureEdits, markSeen, moveTo, updateFeature } from './actions';
+import { type FeatureEdits, markSeen, moveTo, setProjectRepoName, updateFeature } from './actions';
+import { type LinkHint, linkHint } from './link-hint';
 import { FEATURE_AGENTS_SQL, FEATURE_SQL, type FeatureDetailRow } from './queries';
 import { formatHours, formatLeadHours } from './totals';
 import { useFeatureTotals } from './use-totals';
@@ -181,6 +183,15 @@ type TotalRow = { label: string; value: string; line?: keyof typeof stateLine };
 function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: number }) {
   const colors = useColors();
   const totals = useFeatureTotals(feature.id, feature.created_at, now);
+  const hint = linkHint({
+    stage: feature.stage as Stage,
+    title: feature.title,
+    slug: feature.slug,
+    repo_path: feature.repo_path,
+    branch: feature.branch,
+    repo_name: feature.project_repo_name,
+    agentHours: totals.steeringHours + totals.waitingHours,
+  });
   const rows: TotalRow[] = [
     { label: 'Discovery', value: formatHours(totals.discoveryHours), line: 'discovery' },
     { label: 'Testing', value: formatHours(totals.testingHours), line: 'testing' },
@@ -218,17 +229,103 @@ function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: numbe
           </View>
         ))}
       </List>
+      {hint ? <NotLinkedHint hint={hint} feature={feature} /> : null}
     </View>
+  );
+}
+
+/**
+ * Why steering and waiting read 0: no agent session is linked yet. Says how to
+ * link one and lets the project's repo folder name be fixed when it does not
+ * match the folder `teseo start` runs in.
+ */
+function NotLinkedHint({ hint, feature }: { hint: LinkHint; feature: FeatureDetailRow }) {
+  const colors = useColors();
+  const [copied, setCopied] = useState(false);
+  const [editingRepo, setEditingRepo] = useState(false);
+  const [repoDraft, setRepoDraft] = useState(hint.repoName ?? '');
+
+  const copy = async () => {
+    await Clipboard.setStringAsync(hint.command);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const saveRepo = async () => {
+    if (!feature.project_id) return;
+    await setProjectRepoName(feature.project_id, repoDraft);
+    setEditingRepo(false);
+  };
+  const project = feature.project_name ?? 'this project';
+  const muted = { color: colors.ink2 };
+
+  return (
+    <List>
+      <View style={[styles.padded, styles.hint]} accessibilityRole="summary">
+        <View style={styles.hintHead}>
+          <Icon name="link" color={colors.ink2} size={18} />
+          <Text style={[type.label, styles.grow, { color: colors.ink }]}>Not linked to agent work yet</Text>
+        </View>
+        <Text style={[type.caption, muted]}>
+          Steering and waiting count once agent sessions link to this feature. To link the branch you are on, run
+          this in {hint.repoName ? 'the repo folder named ' : 'its repo folder'}
+          {hint.repoName ? <Text style={[styles.mono, styles.monoInline, { color: colors.ink }]}>{hint.repoName}</Text> : null}
+          :
+        </Text>
+        <Pressable
+          onPress={copy}
+          accessibilityRole="button"
+          accessibilityLabel={`Copy ${hint.command}`}
+          style={({ pressed }) => [
+            styles.command,
+            { borderColor: colors.line, backgroundColor: pressed ? colors.surface2 : colors.paper },
+          ]}>
+          <Text selectable style={[styles.mono, styles.grow, { color: colors.ink }]}>
+            {hint.command}
+          </Text>
+          <Icon name={copied ? 'check' : 'content_copy'} color={colors.ink2} size={18} />
+          <Text style={[type.caption, muted]}>{copied ? 'Copied' : 'Copy'}</Text>
+        </Pressable>
+        {editingRepo ? (
+          <View style={styles.finish}>
+            <Field
+              label={`Repo folder for ${project}`}
+              value={repoDraft}
+              onChange={setRepoDraft}
+              placeholder="e.g. my-repo, the folder name only"
+              onSubmit={saveRepo}
+              autoFocus
+            />
+            <View style={styles.actions}>
+              <MainButton label="Save" onPress={saveRepo} />
+              <OutlineButton label="Cancel" onPress={() => setEditingRepo(false)} />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.hintRow}>
+            <Text style={[type.caption, styles.grow, muted]}>
+              {hint.repoName
+                ? `${project} matches the folder ${hint.repoName}. Is yours named differently?`
+                : `${project} has no repo folder yet.`}
+            </Text>
+            <OutlineButton compact label="Change folder" onPress={() => setEditingRepo(true)} />
+          </View>
+        )}
+        <Text style={[type.caption, muted]}>
+          You can also fill in Repo and Branch below. Sessions that ran before linking show as Unassigned on Today,
+          where you can assign them to this feature.
+        </Text>
+      </View>
+    </List>
   );
 }
 
 const FIELDS: { key: keyof FeatureEdits; label: string; placeholder: string; multiline?: boolean }[] = [
   { key: 'title', label: 'Title', placeholder: 'What the feature is' },
   { key: 'why', label: 'Why', placeholder: 'Why it matters', multiline: true },
-  { key: 'slug', label: 'Slug', placeholder: 'idea-inbox, matched in branch names' },
+  { key: 'slug', label: 'Slug', placeholder: 'e.g. idea-inbox, matched in branch names' },
   { key: 'spec_url', label: 'Spec', placeholder: 'Link to the spec or discovery notes' },
-  { key: 'repo_path', label: 'Repo', placeholder: '/Users/you/Projects/repo' },
-  { key: 'branch', label: 'Branch', placeholder: 'feat/idea-inbox' },
+  { key: 'repo_path', label: 'Repo', placeholder: 'e.g. /home/you/Projects/my-repo (full path)' },
+  { key: 'branch', label: 'Branch', placeholder: 'e.g. feat/idea-inbox' },
 ];
 
 function editsOf(f: FeatureDetailRow): FeatureEdits {
@@ -251,7 +348,7 @@ function DetailsSection({ feature }: { feature: FeatureDetailRow }) {
   const values = draft ?? editsOf(feature);
   const canSave = draft != null && values.title.trim().length > 0 && !saving;
   const fields = feature.stage === 'done' || feature.done_ref
-    ? [...FIELDS, { key: 'done_ref' as const, label: 'PR or commit', placeholder: 'Link or commit sha' }]
+    ? [...FIELDS, { key: 'done_ref' as const, label: 'PR or commit', placeholder: 'e.g. a PR link or commit sha' }]
     : FIELDS;
 
   const set = (key: keyof FeatureEdits, text: string) =>
@@ -375,6 +472,24 @@ const styles = StyleSheet.create({
   swatchBox: { width: SWATCH, alignItems: 'flex-start', justifyContent: 'center' },
   value: { fontSize: type.title.fontSize, lineHeight: type.title.lineHeight },
   field: { gap: spacing.xs },
+  hint: { gap: spacing.sm },
+  hintHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  hintRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  command: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.smd,
+    paddingVertical: spacing.sm,
+  },
+  monoInline: { fontSize: type.caption.fontSize, lineHeight: type.caption.lineHeight },
+  mono: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' }),
+  },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',

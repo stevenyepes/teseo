@@ -2,14 +2,16 @@ import type { Feature } from '@/db/schema';
 
 /** One feature with its project name and whether the testing timer runs. */
 export const FEATURE_SQL = `
-  SELECT f.*, p.name AS project_name,
+  SELECT f.*, p.name AS project_name, p.repo_name AS project_repo_name,
     EXISTS (SELECT 1 FROM testing_sessions t
       WHERE t.feature_id = f.id AND t.ended_at IS NULL) AS testing_active
   FROM features f
   LEFT JOIN projects p ON p.id = f.project_id
   WHERE f.id = ?`;
 
-export type FeatureDetailRow = Feature & { project_name: string | null; testing_active: number };
+export type FeatureDetailRow = Feature & { project_name: string | null;
+  project_repo_name: string | null;
+  testing_active: number };
 
 /** Latest event of each agent session linked to one feature, as AGENTS_SQL does for a project. */
 export const FEATURE_AGENTS_SQL = `
