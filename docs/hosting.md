@@ -2,6 +2,8 @@
 
 Teseo's hosted backend is a Supabase project (Postgres + Auth) and a PowerSync Cloud instance, both on their free tiers. Phone, Mac and the CLI sync through it without the local Docker stack.
 
+There are two of them: prod (`teseo`) and beta (`teseo-beta`), set up the same way. The release workflows apply migrations and the sync config to both; this page covers creating one by hand. See [releasing.md](releasing.md) for how changes reach them.
+
 | Piece | What it holds | Source of truth in this repo |
 | --- | --- | --- |
 | Supabase | Tables, row level security, user accounts | `supabase/migrations/` |
@@ -85,10 +87,8 @@ Restart the dev server (`npm run web`), create your account, confirm it, sign in
 1. Add a migration in `supabase/migrations/`, apply it locally with `npm run backend:reset`, and run `npm run test:e2e`: its schema tests catch a missing grant, publication entry, sync stream or app schema column.
 2. Grant the Data API access for every new table, as `20261210010000_data_api_grants.sql` does. The local stack has `auto_expose_new_tables: false` to match hosted, so a missing grant fails locally too.
 3. Add a new table to the `powersync` publication (`alter publication powersync add table public.<name>;`) in the same migration.
-4. Apply it to the hosted project: `npx supabase db push --remote`. Without `--remote` the CLI targets the local Docker database.
-5. If `powersync/sync-config.yaml` changed, paste it into PowerSync **Sync Streams** and **Deploy** again. Deploy the database change first, then the sync config.
-6. Update `apps/app/src/db/schema.ts` and ship the app.
-7. Run `npm run smoke:hosted` (or the **Hosted smoke test** workflow) to check the hosted backend end to end. See [testing.md](testing.md).
+4. Update `apps/app/src/db/schema.ts` in the same PR.
+5. Merge. **Release beta** applies the migration and `powersync/sync-config.yaml` to beta (database first), and **Promote to prod** does the same for prod. See [releasing.md](releasing.md). To apply by hand instead: `npx supabase db push --remote` on a linked checkout, then paste the sync config into PowerSync **Sync Streams** and **Deploy**.
 
 ## Troubleshooting
 

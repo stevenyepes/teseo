@@ -6,7 +6,7 @@ Three layers, from fastest to most real. The first two run in CI.
 | --- | --- | --- |
 | Unit | App logic (jest-expo), CLI logic (`cargo test`), typecheck, lint, web export | CI on every PR, `npm test` and the `cli/` commands locally |
 | E2E on the local stack | Schema drift, RLS, the real `teseo` CLI, the web app syncing between two browsers | CI on every PR (`e2e` job), `npm run test:e2e` locally |
-| Hosted smoke test | The same E2E suite against the real Supabase and PowerSync Cloud | Daily GitHub Action, `npm run smoke:hosted` on your Mac |
+| Hosted smoke test | The same E2E suite against the real Supabase and PowerSync Cloud | Daily against beta, after each prod release, `npm run smoke:hosted` locally |
 
 ## E2E suite (`e2e/`)
 
@@ -45,21 +45,18 @@ It runs the same suite with `TESEO_E2E_TARGET=hosted`. The schema and RLS tests 
    ```bash
    gh secret set TESEO_E2E_EMAIL
    gh secret set TESEO_E2E_PASSWORD
-   gh variable set TESEO_E2E_SUPABASE_URL --body https://<project-ref>.supabase.co
-   gh variable set TESEO_E2E_ANON_KEY --body sb_publishable_...
-   gh variable set TESEO_E2E_POWERSYNC_URL --body https://<instance-id>.powersync.journeyapps.com
    ```
+   The backend URLs come from the `BETA_*` and `PROD_*` variables that the release workflows use ([releasing.md](releasing.md)). Create the test user with the same email and password in both Supabase projects.
 
 ### Run it
 
 - **On your Mac:** `npm run smoke:hosted`. It reads the URLs and key from `apps/app/.env.local` and the user from the Keychain. It refuses to run if `.env.local` points at localhost.
-- **In GitHub:** **Actions → Hosted smoke test → Run workflow**, or wait for the daily run (06:17 UTC). The daily run also keeps the free-tier Supabase project and PowerSync instance from pausing.
+- **In GitHub:** **Actions → Hosted smoke test → Run workflow** and pick beta or prod. The daily run (06:17 UTC) targets beta and keeps its free-tier Supabase project and PowerSync instance from pausing. **Promote to prod** runs it against prod after each release.
 
 ## Still manual
 
-- Native builds on a phone (iOS dev build, Android once T4.1 lands).
+- Native builds on a phone: install the release APKs and look ([releasing.md](releasing.md)).
 - Visual review of screens.
 - Trusting hooks in the Codex app (Settings → Hooks), and real agent sessions while dogfooding.
 - Email confirmation and password reset emails.
-- Hosted migration drift, which needs the database password: `npx supabase db push --dry-run --remote` from a linked checkout lists any migration not yet applied.
-- `powersync/sync-config.yaml` on PowerSync Cloud: the dashboard copy is the one that counts. The hosted smoke test fails if a synced table is missing there, but not if a column is.
+- Nothing checks the hosted backends between releases. The release workflows apply migrations and the sync config, so drift only appears if someone changes a dashboard by hand.
