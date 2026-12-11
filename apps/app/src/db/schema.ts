@@ -14,6 +14,16 @@ const projects = new Table(
     repo_name: column.text,
     created_at: column.text,
     archived_at: column.text,
+    /** Normalized git remote, e.g. github.com/owner/repo, or local/<folder>. Null for v1 rows. */
+    repo_key: column.text,
+    remote_url: column.text,
+    /** github | gitlab | other */
+    provider: column.text,
+    default_branch: column.text,
+    /** 1 when the CLI created the project from a repo it saw. */
+    auto_created: column.integer,
+    /** 1 when Steven hid the project; the CLI drops its events. */
+    hidden: column.integer,
   },
   { indexes: { owner: ['owner_id'] } },
 );
@@ -33,6 +43,10 @@ const features = new Table(
     done_ref: column.text,
     created_at: column.text,
     stage_changed_at: column.text,
+    /** manual | auto_branch */
+    origin: column.text,
+    /** 1 while the title is the one generated from the branch name. */
+    title_generated: column.integer,
   },
   { indexes: { project_stage: ['project_id', 'stage'] } },
 );
@@ -75,8 +89,32 @@ const agent_events = new Table(
     machine: column.text,
     occurred_at: column.text,
     feature_id: column.text,
+    /** Normalized git remote of the repo (see projects.repo_key). */
+    repo_key: column.text,
+    /** Absolute path of a linked git worktree; null in the main checkout (repo_path). */
+    worktree_path: column.text,
+    /** Set when the hook fired inside a subagent or teammate. */
+    agent_id: column.text,
+    agent_type: column.text,
+    model: column.text,
+    /** Short code from the hook payload: start source, end reason, notification type. */
+    detail: column.text,
   },
   { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
+);
+
+/** Branches that carry a feature's code, created by `teseo start`, the CLI's sync or the app. */
+const feature_branches = new Table(
+  {
+    owner_id: column.text,
+    feature_id: column.text,
+    project_id: column.text,
+    branch: column.text,
+    /** start | auto_branch | idea_match | manual */
+    origin: column.text,
+    created_at: column.text,
+  },
+  { indexes: { feature: ['feature_id'], project_branch: ['project_id', 'branch'] } },
 );
 
 /** Corrections layered over the derived timeline. */
@@ -114,6 +152,7 @@ export const AppSchema = new Schema({
   testing_sessions,
   agent_events,
   timeline_overrides,
+  feature_branches,
   feature_views,
 });
 
@@ -124,6 +163,7 @@ export type FeatureStageChange = Database['feature_stage_changes'];
 export type TestingSession = Database['testing_sessions'];
 export type AgentEvent = Database['agent_events'];
 export type TimelineOverride = Database['timeline_overrides'];
+export type FeatureBranch = Database['feature_branches'];
 
 export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
