@@ -6,6 +6,8 @@ mod event;
 mod features;
 mod ignore;
 mod install;
+mod link;
+mod machine;
 mod queue;
 mod rest;
 mod sync;
@@ -73,6 +75,9 @@ enum Command {
     /// pattern covers everything under it. Matching events are dropped before they are queued,
     /// so they never leave this machine. Without arguments, lists what is ignored.
     Ignore { patterns: Vec<String> },
+    /// Show this machine's name, or rename it (e.g. `teseo machine Mac`). The app shows
+    /// it on every agent run from here.
+    Machine { name: Vec<String> },
     /// Record agent work again for a pattern that `teseo ignore` added.
     Unignore {
         #[arg(required = true)]
@@ -135,7 +140,7 @@ fn run(command: Command) -> Result<()> {
                 HookTool::ClaudeCode => event::from_claude_code_hook(&json, &event::SystemContext),
                 HookTool::Codex => event::from_codex_hook(&json, &event::SystemContext),
             };
-            let Some(event) = event else {
+            let Some(mut event) = event else {
                 return Ok(());
             };
             // Ignored repos never reach the queue. An unreadable list drops the event too
@@ -143,6 +148,11 @@ fn run(command: Command) -> Result<()> {
             if ignore::load(&ignore::path()?)?.matches(&event) {
                 return Ok(());
             }
+            // The stable machine id; a missing or unreadable file never blocks the event.
+            event.machine_id = machine::path()
+                .and_then(|path| machine::ensure(&path, event.machine.as_deref()))
+                .ok()
+                .map(|m| m.id);
             let paths = queue::Paths::from_env()?;
             // Tool calls are frequent: keep one `agent_active` per session per window,
             // whichever agent sent it.
@@ -180,6 +190,7 @@ fn run(command: Command) -> Result<()> {
             test_command(action)
         }
         Command::Ignore { patterns } => ignore_command(&patterns),
+        Command::Machine { name } => machine_command(&name.join(" ")),
         Command::Unignore { patterns } => unignore_command(&patterns),
         Command::InstallHooks {
             claude_code,
@@ -271,6 +282,30 @@ fn login(
     let config = auth::config_from_sign_in(&url, &anon_key, &tokens, &email, auth::now());
     config::save(&path, &config)?;
     println!("Signed in as {} ({})", config.email, config.supabase_url);
+    let host = machine::hostname();
+    let this = machine::ensure(&machine::path()?, host.as_deref())?;
+    println!(
+        "This machine is \"{}\" in Teseo; rename it with `teseo machine <name>`.",
+        this.name
+    );
+    Ok(())
+}
+
+fn machine_command(name: &str) -> Result<()> {
+    let path = machine::path()?;
+    let host = machine::hostname();
+    let this = if name.trim().is_empty() {
+        machine::ensure(&path, host.as_deref())?
+    } else {
+        machine::rename(&path, name, host.as_deref())?
+    };
+    println!("{} ({})", this.name, this.id);
+    if !name.trim().is_empty() {
+        match sync::register_machine_now() {
+            Ok(()) => println!("Renamed in Teseo."),
+            Err(err) => println!("Saved here; Teseo gets the new name on the next sync ({err:#})."),
+        }
+    }
     Ok(())
 }
 
@@ -318,6 +353,19 @@ fn sync_command() -> Result<()> {
         eprintln!(
             "teseo: dropped {} unreadable queue lines",
             report.dropped_invalid
+        );
+    }
+    if report.dropped_hidden > 0 {
+        println!(
+            "Skipped {} events from hidden projects.",
+            report.dropped_hidden
+        );
+    }
+    let linked = &report.linked;
+    if linked.projects_created + linked.features_created + linked.branches_linked > 0 {
+        println!(
+            "Linked {} branches ({} new projects, {} new features).",
+            linked.branches_linked, linked.projects_created, linked.features_created
         );
     }
     if report.uploaded == 0 {

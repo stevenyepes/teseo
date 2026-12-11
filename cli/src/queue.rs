@@ -260,6 +260,7 @@ pub(crate) mod tests {
             worktree_path: None,
             branch: None,
             machine: Some("mac".into()),
+            machine_id: None,
             agent_id: None,
             agent_type: None,
             model: None,

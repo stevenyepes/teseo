@@ -99,8 +99,24 @@ const agent_events = new Table(
     model: column.text,
     /** Short code from the hook payload: start source, end reason, notification type. */
     detail: column.text,
+    /** The machine's stable id (machines.id); null for events older than V2.7. */
+    machine_id: column.text,
   },
   { indexes: { occurred: ['occurred_at'], session: ['session_id'], repo_branch: ['repo_key', 'branch'] } },
+);
+
+/** Machines the CLI runs on: a stable id and a name Steven picked (`teseo machine <name>`). */
+const machines = new Table(
+  {
+    owner_id: column.text,
+    name: column.text,
+    /** macos | linux | windows */
+    os: column.text,
+    hostname: column.text,
+    last_seen_at: column.text,
+    created_at: column.text,
+  },
+  { indexes: { owner: ['owner_id'] } },
 );
 
 /** Branches that carry a feature's code, created by `teseo start`, the CLI's sync or the app. */
@@ -153,6 +169,7 @@ export const AppSchema = new Schema({
   agent_events,
   timeline_overrides,
   feature_branches,
+  machines,
   feature_views,
 });
 
@@ -164,6 +181,7 @@ export type TestingSession = Database['testing_sessions'];
 export type AgentEvent = Database['agent_events'];
 export type TimelineOverride = Database['timeline_overrides'];
 export type FeatureBranch = Database['feature_branches'];
+export type Machine = Database['machines'];
 
 export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
