@@ -12,7 +12,8 @@ pub struct AgentEvent {
     pub id: Uuid,
     /// `claude-code` or `codex`.
     pub tool: String,
-    /// `session_start`, `session_end`, `prompt_submitted`, `agent_stopped` or `needs_input`.
+    /// `session_start`, `session_end`, `prompt_submitted`, `agent_stopped`, `needs_input`,
+    /// `subagent_started`, `subagent_stopped` or `agent_active`.
     pub kind: String,
     pub session_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,7 +51,9 @@ pub fn from_claude_code_hook(input: &Value, context: &impl Context) -> Option<Ag
 ///
 /// Codex has no `Notification` hook: `PermissionRequest` (Codex is about to ask you to approve
 /// a command) is the moment it waits on you. `Interrupt` (you stopped a running turn) ends the
-/// turn without a `Stop` hook, so it also counts as `agent_stopped`.
+/// turn without a `Stop` hook, so it also counts as `agent_stopped`. `PostToolUse` fires after
+/// every tool call and becomes `agent_active`, a heartbeat that the hook path throttles per
+/// session. Subagent hooks carry the parent's `session_id`, so they attach to the parent session.
 ///
 /// Hook names: https://developers.openai.com/codex/hooks
 pub fn codex_kind(hook: &str) -> Option<&'static str> {
@@ -60,6 +63,9 @@ pub fn codex_kind(hook: &str) -> Option<&'static str> {
         "UserPromptSubmit" => "prompt_submitted",
         "Stop" | "Interrupt" => "agent_stopped",
         "PermissionRequest" => "needs_input",
+        "SubagentStart" => "subagent_started",
+        "SubagentStop" => "subagent_stopped",
+        "PostToolUse" => "agent_active",
         _ => return None,
     })
 }
@@ -211,6 +217,9 @@ mod tests {
             ("stop", "agent_stopped"),
             ("interrupt", "agent_stopped"),
             ("session_end", "session_end"),
+            ("subagent_start", "subagent_started"),
+            ("subagent_stop", "subagent_stopped"),
+            ("post_tool_use", "agent_active"),
         ] {
             let input = codex_fixture(fixture);
             let event = from_codex_hook(&input, &Fake).unwrap_or_else(|| panic!("{fixture}"));
@@ -224,10 +233,23 @@ mod tests {
 
     #[test]
     fn codex_events_never_store_prompts_or_replies() {
-        for fixture in ["user_prompt_submit", "stop", "permission_request"] {
+        for fixture in [
+            "user_prompt_submit",
+            "stop",
+            "permission_request",
+            "subagent_stop",
+            "post_tool_use",
+        ] {
             let event = from_codex_hook(&codex_fixture(fixture), &Fake).unwrap();
             let row = serde_json::to_string(&event).unwrap();
-            for text in ["make a file", "\"hi\"", "touch", "transcript"] {
+            for text in [
+                "make a file",
+                "hi\"",
+                "sub done",
+                "touch",
+                "\"ls\"",
+                "transcript",
+            ] {
                 assert!(!row.contains(text), "{fixture} stored {text}");
             }
         }
@@ -236,6 +258,9 @@ mod tests {
     #[test]
     fn ignores_codex_tool_hooks_and_subagent_prompts() {
         assert!(from_codex_hook(&codex_fixture("pre_tool_use"), &Fake).is_none());
+        // Subagent hooks keep the parent's session id, so their events join the parent session.
+        let start = from_codex_hook(&codex_fixture("subagent_start"), &Fake).unwrap();
+        assert_eq!(start.session_id, "01a26271-4f0f-7211-9745-07063c661173");
         let mut subagent = codex_fixture("user_prompt_submit");
         subagent["agent_id"] = json!("agent_1");
         assert!(from_codex_hook(&subagent, &Fake).is_none());

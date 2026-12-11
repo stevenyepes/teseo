@@ -46,6 +46,9 @@ Add to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). The Codex CLI and th
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
     "Interrupt": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook codex", "async": true }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }]
   }
 }
@@ -60,5 +63,10 @@ Codex has no `Notification` hook, so the event kinds map like this:
 | `needs_input` | `Notification` | `PermissionRequest` (Codex is about to ask you to approve something) |
 | `agent_stopped` | `Stop` | `Stop`, and `Interrupt` when you stop a turn yourself (Codex sends no `Stop` then) |
 | `session_end` | `SessionEnd` | `SessionEnd` (also after 30 idle minutes) |
+| `subagent_started` | | `SubagentStart` |
+| `subagent_stopped` | | `SubagentStop` |
+| `agent_active` | | `PostToolUse`, at most one per session every 5 minutes |
+
+Subagent hooks carry the parent's `session_id`, so subagent work counts toward the session that started it. `agent_active` is a heartbeat: it shows the agent (or a subagent or workflow it runs) is still working during long turns. `PostToolUse` runs after every tool call, so its hook is `async` and Codex never waits for it.
 
 Codex's `needs_input` is narrower than Claude Code's: it only fires for approvals, not for "waiting for your reply" reminders, and it can fire for a request that an automatic reviewer then approves. Codex gives `SessionEnd` a 1 second timeout; the hook only appends a line to the queue, so it fits.
