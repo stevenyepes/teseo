@@ -6,7 +6,7 @@ import { HeaderBand } from './header-band';
 
 type Props = { title: string; subtitle: string; body: string };
 
-/** A screen that exists in the shell but has no content yet (Today, Week until T3.4 and T3.6). */
+/** A screen that exists in the shell but has no content yet (Week until T3.6). */
 export function PlaceholderScreen({ title, subtitle, body }: Props) {
   const colors = useColors();
   return (

@@ -1,5 +1,6 @@
 import type { Stage } from '@/db/schema';
 import { isBounce } from '@/features/board/stages';
+import { localDay } from '@/features/derived/dates';
 import { addDays, type AttentionTotals, featureAttention, type TimelineInputs } from '@/timeline';
 import { localDayBounds, systemTimeZone } from '@/timeline/time';
 
@@ -81,16 +82,6 @@ export function featureTotals(
     now: new Date(end).toISOString(),
   });
   return { ...attention, bounces, calendarDays };
-}
-
-/** `YYYY-MM-DD` of an instant in a time zone. */
-export function localDay(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(ms));
 }
 
 function daysBetween(a: string, b: string): number {

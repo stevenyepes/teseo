@@ -1,0 +1,94 @@
+import { useQuery } from '@powersync/react';
+import { useMemo } from 'react';
+
+import {
+  dayView,
+  type DayView,
+  localDayBounds,
+  type TimelineInputs,
+  weekBounds,
+  weekMetrics,
+  type WeekMetrics,
+} from '@/timeline';
+import { systemTimeZone } from '@/timeline/time';
+import type { EventRow, FeatureRow, OverrideRow, ProjectRow, StageChangeRow, TestingSessionRow } from '@/timeline/types';
+
+import {
+  TIMELINE_CHANGES_SQL,
+  TIMELINE_EVENTS_SQL,
+  TIMELINE_FEATURES_SQL,
+  TIMELINE_OVERRIDES_SQL,
+  TIMELINE_PROJECTS_SQL,
+  TIMELINE_TESTING_SQL,
+} from './queries';
+
+/** Events this long before a range can still open a session at its start (the engine's 180 min gap). */
+export const LOOKBACK_MS = 3 * 60 * 60 * 1000;
+
+export type FeatureInfo = FeatureRow & { title: string | null };
+export type ProjectInfo = ProjectRow & { name: string | null };
+export type Inputs = Omit<TimelineInputs, 'features' | 'projects'> & { features: FeatureInfo[]; projects: ProjectInfo[] };
+
+/**
+ * Engine inputs for [fromMs, toMs], from the local database, recomputed when any of
+ * those rows change. Events are bounded by the range; see `queries.ts` for the rest.
+ */
+export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Inputs; isLoading: boolean } {
+  const from = new Date(fromMs).toISOString();
+  const to = new Date(toMs).toISOString();
+  const events = useQuery<EventRow>(TIMELINE_EVENTS_SQL, [from, to]);
+  const features = useQuery<FeatureInfo>(TIMELINE_FEATURES_SQL);
+  const projects = useQuery<ProjectInfo>(TIMELINE_PROJECTS_SQL);
+  const stageChanges = useQuery<StageChangeRow>(TIMELINE_CHANGES_SQL, [to]);
+  const testingSessions = useQuery<TestingSessionRow>(TIMELINE_TESTING_SQL, [to, from]);
+  const overrides = useQuery<OverrideRow>(TIMELINE_OVERRIDES_SQL, [to, from]);
+
+  const inputs = useMemo(
+    () => ({
+      events: events.data,
+      features: features.data,
+      projects: projects.data,
+      stageChanges: stageChanges.data,
+      testingSessions: testingSessions.data,
+      overrides: overrides.data,
+    }),
+    [events.data, features.data, projects.data, stageChanges.data, testingSessions.data, overrides.data],
+  );
+  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides].some((q) => q.isLoading);
+  return { inputs, isLoading };
+}
+
+/**
+ * T2.4: one local day derived for Today. `now` is a minute clock; a past day stops
+ * depending on it, so it is not recomputed every minute.
+ */
+export function useDayTimeline(
+  day: string,
+  now: number,
+  timeZone: string = systemTimeZone(),
+): { view: DayView; inputs: Inputs; isLoading: boolean } {
+  const bounds = useMemo(() => localDayBounds(day, timeZone), [day, timeZone]);
+  const until = Math.min(now, bounds.end);
+  const { inputs, isLoading } = useTimelineInputs(bounds.start - LOOKBACK_MS, until);
+  const view = useMemo(
+    () => dayView(day, inputs, { timeZone, now: new Date(until) }),
+    [day, inputs, timeZone, until],
+  );
+  return { view, inputs, isLoading };
+}
+
+/** T2.4: the seven local days from `weekStart` derived for Week. */
+export function useWeekMetrics(
+  weekStart: string,
+  now: number,
+  timeZone: string = systemTimeZone(),
+): { metrics: WeekMetrics; inputs: Inputs; isLoading: boolean } {
+  const bounds = useMemo(() => weekBounds(weekStart, timeZone), [weekStart, timeZone]);
+  const until = Math.min(now, bounds.end);
+  const { inputs, isLoading } = useTimelineInputs(bounds.start - LOOKBACK_MS, until);
+  const metrics = useMemo(
+    () => weekMetrics(weekStart, inputs, { timeZone, now: new Date(until) }),
+    [weekStart, inputs, timeZone, until],
+  );
+  return { metrics, inputs, isLoading };
+}

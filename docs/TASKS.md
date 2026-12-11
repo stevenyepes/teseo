@@ -148,7 +148,7 @@ Pure functions in `apps/app/src/timeline/`, fed by rows from PowerSync queries, 
 - **Acceptance:** `dayMetrics` and `weekMetrics` return features finished, focus, testing, waiting (hours and share), steering, missed-signal minutes, bounce-backs, and per-level breakdown with a `hasEnoughData` flag; tests on fixture weeks.
 - **Depends on:** T2.2. **Scope:** `app`. **Size:** M.
 
-### [ ] T2.4 Data hooks for screens
+### [x] T2.4 Data hooks for screens ([#21](https://github.com/stevenyepes/teseo/pull/21))
 
 - **Goal:** Screens get derived data with one hook call, recomputed when rows change.
 - **Acceptance:** `useDayTimeline(date)` and `useWeekMetrics(weekStart)` built on `useQuery`, with queries bounded by date range; a seed script or dev-only button inserts a synthetic day labelled as synthetic.
@@ -177,14 +177,14 @@ Every screen follows `DESIGN.md`; run Impeccable's critique locally before openi
 - **Acceptance:** Title, why, slug, spec URL, stage controls (including testing toggle and bounce), linked repo and branch, Done with optional PR or commit ref; totals for discovery, steering, waiting, testing, bounce-backs, calendar days (from T2.3).
 - **Depends on:** T0.2, T2.3 (totals section can land after). **Scope:** `app`. **Size:** M.
 
-### [ ] T3.4 Today view
+### [x] T3.4 Today view ([#21](https://github.com/stevenyepes/teseo/pull/21))
 
 - **Goal:** J6 read side: the day as a vertical route.
 - **Context:** `DESIGN.md` Signature: Today, `stateLine` in `src/theme/states.ts`.
 - **Acceptance:** Stretches drawn in each state's line form with a control circle at every switch; lead number is focus hours; Unassigned sessions show an Assign button; date picker for past days; readable without colour.
 - **Depends on:** T0.2, T2.4. **Scope:** `app`. **Size:** L.
 
-### [ ] T3.5 Today edits as overrides
+### [x] T3.5 Today edits as overrides ([#21](https://github.com/stevenyepes/teseo/pull/21))
 
 - **Goal:** Fix a wrong block in two taps or fewer.
 - **Acceptance:** Assign/reassign a session (writes `reassign_session`), change a stretch's state (`set_range`), drop a stretch (`delete_range`), undo the last override; raw rows never updated.

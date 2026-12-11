@@ -22,7 +22,8 @@ import { useNow } from '@/features/board/use-now';
 import { bounceBack, startTesting, stopTesting } from '@/features/board/actions';
 import { HeaderBand } from '@/features/shell/header-band';
 import { Icon } from '@/features/shell/icon';
-import { type Palette, radius, spacing, stateLine, type, useColors } from '@/theme';
+import { divider, List, MainButton, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
+import { radius, spacing, stateLine, type, useColors } from '@/theme';
 
 import { type FeatureEdits, markSeen, moveTo, updateFeature } from './actions';
 import { FEATURE_AGENTS_SQL, FEATURE_SQL, type FeatureDetailRow } from './queries';
@@ -219,32 +220,6 @@ function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: numbe
   );
 }
 
-/** A short piece of the state's line form, so totals read without colour (DESIGN.md rule 3). */
-function StateSwatch({ state }: { state: keyof typeof stateLine }) {
-  const colors = useColors();
-  const { width, dash } = stateLine[state];
-  const color = colors[state];
-  // Dashes as separate views: dashed borders on one side are unreliable on Android.
-  const count = dash ? Math.floor((SWATCH + dash[1]) / (dash[0] + dash[1])) : 1;
-  const pieces = Array.from({ length: count }, (_, i) => i);
-  return (
-    <View style={styles.swatch}>
-      {pieces.map((p) => (
-        <View
-          key={p}
-          style={{
-            width: dash ? dash[0] : SWATCH,
-            height: width,
-            marginRight: dash ? dash[1] : 0,
-            backgroundColor: color,
-            borderRadius: dash ? 1 : width / 2,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
-
 const FIELDS: { key: keyof FeatureEdits; label: string; placeholder: string; multiline?: boolean }[] = [
   { key: 'title', label: 'Title', placeholder: 'What the feature is' },
   { key: 'why', label: 'Why', placeholder: 'Why it matters', multiline: true },
@@ -336,28 +311,6 @@ function DetailsSection({ feature }: { feature: FeatureDetailRow }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const colors = useColors();
-  return (
-    <View style={styles.section}>
-      <Text accessibilityRole="header" style={[type.section, { color: colors.ink2 }]}>
-        {title.toUpperCase()}
-      </Text>
-      <List>{children}</List>
-    </View>
-  );
-}
-
-/** A grouped list (DESIGN.md rule 5): one surface, rows split by hairlines. */
-function List({ children }: { children: ReactNode }) {
-  const colors = useColors();
-  return (
-    <View style={[styles.list, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-      {children}
-    </View>
-  );
-}
-
 type FieldProps = {
   label: string;
   value: string;
@@ -399,45 +352,6 @@ function Field({ label, value, onChange, placeholder, multiline, autoFocus, onSu
   );
 }
 
-function MainButton({ label, onPress, disabled }: { label: string; onPress: () => unknown; disabled?: boolean }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
-        styles.button,
-        { backgroundColor: disabled ? colors.surface2 : colors.course, opacity: pressed ? 0.8 : 1 },
-      ]}>
-      <Text style={[type.label, { color: disabled ? colors.ink3 : colors.onCourse }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function OutlineButton({ label, onPress }: { label: string; onPress: () => unknown }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.button,
-        styles.outline,
-        { borderColor: colors.line, backgroundColor: pressed ? colors.surface2 : undefined },
-      ]}>
-      <Text style={[type.label, { color: colors.ink }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function divider(colors: Palette) {
-  return { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line };
-}
-
-const SWATCH = 28;
-
 const styles = StyleSheet.create({
   container: {
     padding: spacing.md,
@@ -448,7 +362,6 @@ const styles = StyleSheet.create({
   },
   back: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', marginBottom: spacing.xs },
   section: { gap: spacing.sm },
-  list: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, overflow: 'hidden' },
   padded: { paddingHorizontal: spacing.md, paddingVertical: spacing.smd },
   grow: { flex: 1 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -458,7 +371,6 @@ const styles = StyleSheet.create({
   leadUnit: { paddingBottom: spacing.xs },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd },
   swatchBox: { width: SWATCH, alignItems: 'flex-start', justifyContent: 'center' },
-  swatch: { flexDirection: 'row', alignItems: 'center', width: SWATCH, overflow: 'hidden' },
   value: { fontSize: type.title.fontSize, lineHeight: type.title.lineHeight },
   field: { gap: spacing.xs },
   inputRow: {
@@ -475,12 +387,4 @@ const styles = StyleSheet.create({
     // The row border shows focus on the web; RN types do not list outlineStyle 'none'.
     ...Platform.select({ web: { outlineStyle: 'none' } as unknown as TextStyle }),
   },
-  button: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outline: { borderWidth: 1 },
 });
