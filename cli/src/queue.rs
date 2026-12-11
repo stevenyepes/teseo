@@ -256,8 +256,14 @@ pub(crate) mod tests {
             kind: "agent_stopped".into(),
             session_id: format!("s{n}"),
             repo_path: Some("/home/me/teseo".into()),
+            repo_key: Some("github.com/stevenyepes/teseo".into()),
+            worktree_path: None,
             branch: None,
             machine: Some("mac".into()),
+            agent_id: None,
+            agent_type: None,
+            model: None,
+            detail: None,
             occurred_at: format!("2026-12-10T21:00:{:02}Z", n % 60),
         }
     }

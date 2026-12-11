@@ -30,11 +30,32 @@ teseo test --done           # it works: stop the testing timer
 teseo test --bug            # found a bug: stop testing, back to Orchestrating (a bounce-back)
 ```
 
-- The project is the one whose repo name is the repo folder name (the app sets it from the project name). Done features are left out.
+- The project is the one whose repo name is the repo folder name (the app sets it from the project name). In a worktree that is the main checkout's folder. Done features are left out.
 - `teseo start` links this repo and branch to the feature (`features.repo_path` and `branch`), so agent sessions on the branch count toward it. A feature in Idea moves to Discovery; later stages stay. Another feature linked to the same branch loses that link.
 - Matching tries an exact title or slug, then a prefix, a substring, all the words in any order, and finally the letters in order. When several features match equally well, it lists them and changes nothing.
 - `teseo test` uses the feature linked with `teseo start`, or else a feature whose slug is a word in the branch name (`feat/idea-inbox` finds `idea-inbox`), like the app's session linking. It moves the feature to Testing if needed. `--done` leaves the feature in Testing; move it to Done in the app.
 - Every stage move writes a `feature_stage_changes` row and leaving Testing ends the testing session, the same rules as the board in the app.
+
+## Where events come from
+
+Each event records the repo and worktree the agent ran in, found with git from the hook's `cwd`:
+
+- `repo_path`: the main checkout (from `git rev-parse --git-common-dir`), so every worktree of a repo shares it. Outside git it is the working directory.
+- `worktree_path`: the linked worktree, or empty in the main checkout. The branch is read from the worktree.
+- `repo_key`: `origin` normalised to `host/owner/repo`, lowercased, without user info, port or `.git` (`git@github.com:Owner/Repo.git` is `github.com/owner/repo`). Without a usable `origin` it is `local/<main checkout folder>`; outside git it is empty.
+- `agent_id` and `agent_type` when the hook fired inside a subagent or teammate, and `model` when the payload has it.
+- `detail`: a short code from the payload, `source` on session start (`startup`, `resume`, ...), `reason` on session end and `notification_type` on needs input. Values that are not short codes are dropped, so free text never gets in.
+
+## Ignore repos
+
+```bash
+teseo ignore ~/work/client-x       # a repo, a worktree or a folder of repos
+teseo ignore 'github.com/acme/*'   # repo key glob; a remote URL works too
+teseo ignore                       # list
+teseo unignore github.com/acme/*
+```
+
+Events from ignored places are dropped in the hook, before they are queued, so they never leave the machine. A pattern covers everything under it (`github.com/acme` covers all of acme's repos, a folder covers the repos inside it), and `*` matches any characters. Path patterns match `repo_path` or `worktree_path`; other patterns match `repo_key`. The list is `ignore.json` next to `config.json`, so `teseo logout` keeps it. Events queued or uploaded before you ignored a repo stay.
 
 ## Install the hooks
 

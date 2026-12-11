@@ -26,7 +26,9 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The columns we send. Naming them lets PostgREST accept rows where optional
 /// fields are missing, and leaves `owner_id` to its `auth.uid()` default.
-const COLUMNS: &str = "id,tool,kind,session_id,repo_path,branch,machine,occurred_at";
+/// The v2 columns (`repo_key` to `detail`) need the V2.1 migration on the server.
+const COLUMNS: &str = "id,tool,kind,session_id,repo_path,repo_key,worktree_path,branch,machine,\
+                       agent_id,agent_type,model,detail,occurred_at";
 
 /// Sends one batch; `Ok` means the server stored (or already had) every row.
 pub trait Uploader {
