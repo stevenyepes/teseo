@@ -1,6 +1,6 @@
 import type { TimeState } from '../db/schema';
 
-import { deriveDay, type Interval, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
+import { type DayDerivation, deriveDay, type Interval, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
 import { localDayBounds, minutes, toMs } from './time';
 
 /** Features in flight in a 15-minute slot: 1, 2, 3, or 4 meaning 4 or more. */
@@ -112,21 +112,7 @@ export function weekMetrics(weekStart: string, inputs: TimelineInputs, options: 
 function daySlots(day: string, inputs: TimelineInputs, options: MetricsOptions): DaySlots {
   const derived = deriveDay(day, inputs, options);
   const { bounds, stretches, segments, links } = derived;
-  const grace = minutes(options.missedSignalGraceMinutes ?? 2);
-  const present = stretches.filter((s) => s.state !== 'away');
-
-  // Missed signal: the part of each stopped stretch past the grace period, while he was present.
-  const missed: Interval[] = [];
-  for (const seg of segments) {
-    if (seg.mode !== 'idle' || seg.signalSince === null) continue;
-    const start = Math.max(seg.start, seg.signalSince + grace, bounds.start);
-    const end = Math.min(seg.end, bounds.end);
-    for (const p of present) {
-      const s = Math.max(start, p.start);
-      const e = Math.min(end, p.end);
-      if (e > s) missed.push({ start: s, end: e });
-    }
-  }
+  const missed = missedSignal(derived, options);
 
   const slots: Slot[] = [];
   for (let start = bounds.start; start < bounds.end; start += SLOT) {
@@ -227,7 +213,55 @@ function summarize(
   };
 }
 
-function attention(slots: Slot[]): AttentionTotals {
+/**
+ * Missed signal: the part of each stopped stretch past the grace period, while he was
+ * present. Tagged with the session, so a feature's share can be picked out.
+ */
+function missedSignal(derived: DayDerivation, options: MetricsOptions): (Interval & { sessionId: string })[] {
+  const { bounds, stretches, segments } = derived;
+  const grace = minutes(options.missedSignalGraceMinutes ?? 2);
+  const present = stretches.filter((s) => s.state !== 'away');
+  const missed: (Interval & { sessionId: string })[] = [];
+  for (const seg of segments) {
+    if (seg.mode !== 'idle' || seg.signalSince === null) continue;
+    const start = Math.max(seg.start, seg.signalSince + grace, bounds.start);
+    const end = Math.min(seg.end, bounds.end);
+    for (const p of present) {
+      const s = Math.max(start, p.start);
+      const e = Math.min(end, p.end);
+      if (e > s) missed.push({ start: s, end: e, sessionId: seg.sessionId });
+    }
+  }
+  return missed;
+}
+
+/**
+ * Attention totals for one feature over the given local days: the stretches the
+ * timeline attributes to it, and missed signal on the agent sessions linked to it
+ * (spec J5, "the feature's totals"). Overrides apply as on Today.
+ * `inputs` should cover the days plus a few hours before the first.
+ */
+export function featureAttention(
+  featureId: string,
+  days: readonly string[],
+  inputs: TimelineInputs,
+  options: MetricsOptions = {},
+): AttentionTotals {
+  const ms: StateMs = { discovery: 0, testing: 0, steering: 0, waiting: 0, away: 0 };
+  let missedMs = 0;
+  for (const day of days) {
+    const derived = deriveDay(day, inputs, options);
+    for (const s of derived.stretches) {
+      if (s.featureId === featureId) ms[s.state] += s.end - s.start;
+    }
+    for (const m of missedSignal(derived, options)) {
+      if (derived.links.get(m.sessionId) === featureId) missedMs += m.end - m.start;
+    }
+  }
+  return attention([{ ms, missedMs }]);
+}
+
+function attention(slots: Pick<Slot, 'ms' | 'missedMs'>[]): AttentionTotals {
   const total = (state: TimeState) => slots.reduce((sum, s) => sum + s.ms[state], 0) / HOUR;
   const discoveryHours = total('discovery');
   const testingHours = total('testing');

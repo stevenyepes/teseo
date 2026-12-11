@@ -3,7 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { TimelineInputs } from '@/timeline';
 import type { EventRow, FeatureRow, StageChangeRow } from '@/timeline/types';
 
-import { featureTotals, formatHours, formatMinutes } from './totals';
+import { featureTotals, formatHours, formatLeadHours } from './totals';
 
 // Bogota (UTC-5, no DST) so fixtures read like wall-clock days.
 const TZ = 'America/Bogota';
@@ -73,11 +73,15 @@ describe('featureTotals', () => {
   it('sums each state attributed to the feature over its lifetime', () => {
     const totals = featureTotals('f1', inputs('done'), { now, timeZone: TZ });
     expect(totals).toMatchObject({
-      waiting: 50,
-      steering: 11,
-      testing: 40,
-      discovery: 0,
-      focus: 40,
+      waitingHours: 50 / 60,
+      steeringHours: 11 / 60,
+      testingHours: 40 / 60,
+      discoveryHours: 0,
+      focusHours: 40 / 60,
+      // f2's 2-hour run never counts here.
+      trackedHours: 101 / 60,
+      // The 09:30 stop sat 10 min: 8 past the 2 min grace.
+      missedSignalMinutes: 8,
       bounces: 1,
     });
   });
@@ -100,7 +104,7 @@ describe('featureTotals', () => {
 
   it('returns zeros for an unknown feature', () => {
     expect(featureTotals('nope', inputs('done'), { now, timeZone: TZ })).toMatchObject({
-      waiting: 0,
+      waitingHours: 0,
       calendarDays: null,
     });
   });
@@ -108,12 +112,12 @@ describe('featureTotals', () => {
 
 describe('formatting', () => {
   it('formats minutes and lead hours', () => {
-    expect(formatMinutes(0)).toBe('0 min');
-    expect(formatMinutes(45)).toBe('45 min');
-    expect(formatMinutes(120)).toBe('2 h');
-    expect(formatMinutes(200)).toBe('3 h 20 min');
-    expect(formatHours(0)).toBe('0');
-    expect(formatHours(90)).toBe('1.5');
-    expect(formatHours(120)).toBe('2');
+    expect(formatHours(0)).toBe('0 min');
+    expect(formatHours(0.75)).toBe('45 min');
+    expect(formatHours(2)).toBe('2 h');
+    expect(formatHours(200 / 60)).toBe('3 h 20 min');
+    expect(formatLeadHours(0)).toBe('0');
+    expect(formatLeadHours(1.5)).toBe('1.5');
+    expect(formatLeadHours(2)).toBe('2');
   });
 });

@@ -26,7 +26,7 @@ import { type Palette, radius, spacing, stateLine, type, useColors } from '@/the
 
 import { type FeatureEdits, markSeen, moveTo, updateFeature } from './actions';
 import { FEATURE_AGENTS_SQL, FEATURE_SQL, type FeatureDetailRow } from './queries';
-import { formatHours, formatMinutes } from './totals';
+import { formatHours, formatLeadHours } from './totals';
 import { useFeatureTotals } from './use-totals';
 
 /** Readable line length on wide screens. */
@@ -179,10 +179,10 @@ function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: numbe
   const colors = useColors();
   const totals = useFeatureTotals(feature.id, feature.created_at, now);
   const rows: TotalRow[] = [
-    { label: 'Discovery', value: formatMinutes(totals.discovery), line: 'discovery' },
-    { label: 'Testing', value: formatMinutes(totals.testing), line: 'testing' },
-    { label: 'Steering', value: formatMinutes(totals.steering), line: 'steering' },
-    { label: 'Waiting on agents', value: formatMinutes(totals.waiting), line: 'waiting' },
+    { label: 'Discovery', value: formatHours(totals.discoveryHours), line: 'discovery' },
+    { label: 'Testing', value: formatHours(totals.testingHours), line: 'testing' },
+    { label: 'Steering', value: formatHours(totals.steeringHours), line: 'steering' },
+    { label: 'Waiting on agents', value: formatHours(totals.waitingHours), line: 'waiting' },
     {
       label: 'Bounce-backs',
       value: String(totals.bounces),
@@ -197,7 +197,7 @@ function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: numbe
     <View style={styles.section}>
       {/* One lead number per screen (DESIGN.md rule 5): focus is what the feature cost you. */}
       <View style={styles.lead}>
-        <Text style={[type.display, { color: colors.ink }]}>{formatHours(totals.focus)}</Text>
+        <Text style={[type.display, { color: colors.ink }]}>{formatLeadHours(totals.focusHours)}</Text>
         <Text style={[type.label, styles.leadUnit, { color: colors.ink2 }]}>
           focus hours{feature.stage === 'done' ? '' : ' so far'}
         </Text>
