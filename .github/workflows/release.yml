@@ -20,9 +20,10 @@ on:
         required: true
         type: string
       version_code:
+        # A string: github.run_number arrives as one, and a number input rejects it.
         description: Android versionCode; must grow with every release of this environment
         required: true
-        type: number
+        type: string
       image_tag:
         description: Tag for ghcr.io/<owner>/teseo-web
         required: true
