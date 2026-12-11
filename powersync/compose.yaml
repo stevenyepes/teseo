@@ -3,6 +3,25 @@
 name: teseo-powersync
 
 services:
+  # PowerSync's bucket storage, in its own Postgres so that `supabase db reset`
+  # never deletes it from under a running PowerSync. `npm run backend:reset`
+  # wipes it too (docker compose down -v), so replication starts clean.
+  storage:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: powersync_storage
+    volumes:
+      - storage:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "powersync_storage"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks:
+      - supabase
+
   powersync:
     image: journeyapps/powersync-service:latest
     restart: unless-stopped
@@ -12,11 +31,13 @@ services:
       NODE_OPTIONS: --max-old-space-size=1000
       # supabase_db_<project_id> is the Postgres container on the Supabase network.
       PS_DATA_SOURCE_URI: postgres://postgres:postgres@supabase_db_teseo:5432/postgres
-      # Bucket storage lives in its own database on the same Postgres server.
-      PS_STORAGE_URI: postgres://postgres:postgres@supabase_db_teseo:5432/powersync_storage
+      PS_STORAGE_URI: postgres://postgres:postgres@storage:5432/powersync_storage
       PS_PORT: 8080
     volumes:
       - ./:/config:ro
+    depends_on:
+      storage:
+        condition: service_healthy
     ports:
       - 8080:8080
     healthcheck:
@@ -26,6 +47,9 @@ services:
       retries: 20
     networks:
       - supabase
+
+volumes:
+  storage:
 
 networks:
   # Created by the Supabase CLI: supabase_network_<project_id>

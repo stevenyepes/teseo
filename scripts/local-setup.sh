@@ -10,12 +10,8 @@ if [ ! -s "$KEYS" ]; then
   npx supabase gen signing-key --algorithm ES256 --append
 fi
 
-npx supabase start
-
-# PowerSync keeps its bucket storage in a separate database.
-docker exec supabase_db_teseo psql -U postgres -tAc \
-  "SELECT 1 FROM pg_database WHERE datname = 'powersync_storage'" | grep -q 1 \
-  || docker exec supabase_db_teseo psql -U postgres -c "CREATE DATABASE powersync_storage"
+# Extra arguments go to `supabase start`, e.g. `-x studio,imgproxy` to skip services in CI.
+npx supabase start "$@"
 
 docker compose -f powersync/compose.yaml up -d --wait
 
