@@ -12,6 +12,7 @@ import {
   type TextStyle,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Stage } from '@/db/schema';
 import { type AgentSessionRow, agentLine, summarizeAgents } from '@/features/board/agents';
@@ -40,6 +41,7 @@ type Props = { id: string };
 /** J2 and J5: one feature, its stage controls, what it cost, and its editable details. */
 export function FeatureDetail({ id }: Props) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const now = useNow();
   const { data, isLoading } = useQuery<FeatureDetailRow>(FEATURE_SQL, [id]);
   const feature = data[0];
@@ -87,7 +89,7 @@ export function FeatureDetail({ id }: Props) {
     <ScrollView
       style={{ backgroundColor: colors.paper }}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingBottom: spacing.xxl }}>
+      contentContainerStyle={{ paddingBottom: spacing.xxl + insets.bottom }}>
       <HeaderBand title={feature.title ?? 'Untitled'} subtitle={subtitle} leading={leading} />
       <View style={styles.container}>
         <StageSection feature={feature} now={now} />

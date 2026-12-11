@@ -8,6 +8,8 @@ import { SyntheticDataTools } from '@/features/derived/dev-tools';
 import { syntheticWeekDays } from '@/features/derived/synthetic';
 import { useWeekMetrics } from '@/features/derived/use-timeline';
 import { formatHours, formatLeadHours } from '@/features/feature/totals';
+import { useFabScroll } from '@/features/shell/fab-scroll';
+import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
@@ -20,11 +22,11 @@ import { LevelsCourse } from './levels-course';
 import { formatRate, inFlight, weekVerdict } from './verdict';
 
 const MAX_WIDTH = 720;
-const FAB_CLEARANCE = 96;
 
 /** J7: the multitasking answer for one week (Monday to Sunday). `?week=YYYY-MM-DD` picks a past week. */
 export function WeekScreen() {
   const colors = useColors();
+  const fabScroll = useFabScroll();
   const now = useNow();
   const timeZone = systemTimeZone();
   const today = localDay(now, timeZone);
@@ -38,7 +40,10 @@ export function WeekScreen() {
   const level = metrics.levels.find((l) => l.level === selected) ?? null;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.paper }} contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
+    <ScrollView
+      style={{ backgroundColor: colors.paper }}
+      {...fabScroll}
+      contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
       <HeaderBand title="Week" subtitle="Features in flight against what got finished">
         <StepPicker
           unit="week"
