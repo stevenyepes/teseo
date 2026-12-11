@@ -18,6 +18,24 @@ teseo logout
 
 `teseo login` defaults the URL and anon key to `TESEO_SUPABASE_URL` / `TESEO_SUPABASE_ANON_KEY`, or the app's `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` (for the local stack, `set -a; source apps/app/.env.local; set +a` first). It also takes `--url`, `--anon-key` and `--email`. The password is only sent to Supabase Auth: the CLI stores the URL, anon key and session tokens in `config.json` (mode 0600) in the platform config directory, or at `TESEO_CONFIG`. Access tokens refresh automatically; if the session is revoked, `teseo login` again.
 
+## Start a feature and test it
+
+Run these from the feature's repo. They need the network (they write to Supabase directly) and are never called from hooks.
+
+```bash
+teseo start                 # list the open features of this repo's project and pick one
+teseo start idea inbox      # fuzzy-match a title or slug
+teseo test                  # start testing the feature on this branch
+teseo test --done           # it works: stop the testing timer
+teseo test --bug            # found a bug: stop testing, back to Orchestrating (a bounce-back)
+```
+
+- The project is the one whose repo name is the repo folder name (the app sets it from the project name). Done features are left out.
+- `teseo start` links this repo and branch to the feature (`features.repo_path` and `branch`), so agent sessions on the branch count toward it. A feature in Idea moves to Discovery; later stages stay. Another feature linked to the same branch loses that link.
+- Matching tries an exact title or slug, then a prefix, a substring, all the words in any order, and finally the letters in order. When several features match equally well, it lists them and changes nothing.
+- `teseo test` uses the feature linked with `teseo start`, or else a feature whose slug is a word in the branch name (`feat/idea-inbox` finds `idea-inbox`), like the app's session linking. It moves the feature to Testing if needed. `--done` leaves the feature in Testing; move it to Done in the app.
+- Every stage move writes a `feature_stage_changes` row and leaving Testing ends the testing session, the same rules as the board in the app.
+
 ## Claude Code hooks
 
 Add to `~/.claude/settings.json`:

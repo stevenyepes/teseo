@@ -3,10 +3,12 @@
 mod auth;
 mod config;
 mod event;
+mod features;
 mod queue;
+mod rest;
 mod sync;
 
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -44,6 +46,21 @@ enum Command {
     QueuePath,
     /// Upload queued events to Teseo. Hooks also run this in the background.
     Sync,
+    /// Link this repo and branch to a feature (fuzzy title or slug), moving it from Idea to Discovery.
+    /// Without a feature, lists the open features of this repo's project.
+    Start {
+        /// Words from the feature's title or slug.
+        feature: Vec<String>,
+    },
+    /// Start testing the feature linked to this branch, or end it with --done or --bug.
+    Test {
+        /// It works: stop the testing timer (the feature stays in Testing).
+        #[arg(long, conflicts_with = "bug")]
+        done: bool,
+        /// Found a bug: stop testing and bounce the feature back to Orchestrating.
+        #[arg(long)]
+        bug: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -105,6 +122,15 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Sync => sync_command(),
+        Command::Start { feature } => start_command(&feature.join(" ")),
+        Command::Test { done, bug } => {
+            let action = match (done, bug) {
+                (true, _) => features::TestAction::Done,
+                (_, true) => features::TestAction::Bug,
+                _ => features::TestAction::Start,
+            };
+            test_command(action)
+        }
     }
 }
 
@@ -223,4 +249,62 @@ fn sync_command() -> Result<()> {
         println!("Uploaded {} event{plural}.", report.uploaded);
     }
     Ok(())
+}
+
+/// The place this command runs in and a signed-in Supabase client.
+fn feature_context() -> Result<(features::Place, rest::Rest)> {
+    let cwd = std::env::current_dir().context("reading the current directory")?;
+    let place = features::current_place(&cwd.to_string_lossy())?;
+    let path = config::config_path()?;
+    let Some(mut config) = config::load(&path)? else {
+        bail!("not signed in; run `teseo login`");
+    };
+    let token = auth::access_token(&path, &mut config)?;
+    Ok((place, rest::Rest::new(&config, token)))
+}
+
+fn start_command(query: &str) -> Result<()> {
+    let (place, mut store) = feature_context()?;
+    if !query.trim().is_empty() {
+        println!("{}", features::start(&mut store, &place, query, &now())?);
+        return Ok(());
+    }
+    let open = features::startable(&mut store, &place)?;
+    if open.is_empty() {
+        println!(
+            "No open features in the {} project. Capture one in the app first.",
+            place.folder()
+        );
+        return Ok(());
+    }
+    println!("Open features for {}:", place.folder());
+    for (i, feature) in open.iter().enumerate() {
+        println!("{:>3}. {}", i + 1, features::describe(feature));
+    }
+    if !std::io::stdin().is_terminal() {
+        println!("Run `teseo start <feature>` with words from a title or slug.");
+        return Ok(());
+    }
+    let answer = prompt("Feature number or name", None)?;
+    let feature = match answer.parse::<usize>() {
+        Ok(n) if (1..=open.len()).contains(&n) => &open[n - 1],
+        Ok(n) => bail!("pick a number from 1 to {}, got {n}", open.len()),
+        Err(_) => features::find_feature(&open, &answer)?,
+    };
+    println!(
+        "{}",
+        features::start_feature(&mut store, &place, feature, &now())?
+    );
+    Ok(())
+}
+
+fn test_command(action: features::TestAction) -> Result<()> {
+    let (place, mut store) = feature_context()?;
+    println!("{}", features::test(&mut store, &place, action, &now())?);
+    Ok(())
+}
+
+fn now() -> String {
+    use event::Context;
+    event::SystemContext.now()
 }
