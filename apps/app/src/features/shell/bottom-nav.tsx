@@ -1,11 +1,14 @@
 import { TabTrigger, type TabTriggerSlotProps } from 'expo-router/ui';
 import type { AndroidSymbol } from 'expo-symbols';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing, type, useColors } from '@/theme';
 
 import { useOpenCapture } from './capture';
+import { useFabHidden } from './fab-scroll';
+import { FAB_HEIGHT, FAB_MARGIN } from './fab-visibility';
 import { Icon } from './icon';
 import { NAV_ITEMS } from './nav';
 
@@ -57,29 +60,47 @@ function BarItem({ label, icon, isFocused, ...props }: BarItemProps) {
   );
 }
 
-/** Extended FAB above the navigation bar, on every tab. */
+/** Extended FAB above the navigation bar, on every tab. It slides away while a page scrolls down. */
 export function NewIdeaFab() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const openCapture = useOpenCapture();
+  const hidden = useFabHidden();
+  const [shown] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    Animated.timing(shown, { toValue: hidden ? 0 : 1, duration: 150, useNativeDriver: false }).start();
+  }, [hidden, shown]);
 
   return (
-    <Pressable
-      onPress={openCapture}
-      accessibilityRole="button"
-      accessibilityLabel="New idea"
-      style={({ pressed }) => [
-        styles.fab,
+    <Animated.View
+      pointerEvents={hidden ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      style={[
+        styles.fabWrap,
         {
-          backgroundColor: colors.course,
-          bottom: BOTTOM_NAV_HEIGHT + insets.bottom + spacing.md,
-          opacity: pressed ? 0.88 : 1,
-          boxShadow: `0 2px 6px ${colors.shadow}`,
+          bottom: BOTTOM_NAV_HEIGHT + insets.bottom + FAB_MARGIN,
+          opacity: shown,
+          transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [FAB_MARGIN, 0] }) }],
         },
       ]}>
-      <Icon name="add" color={colors.onCourse} />
-      <Text style={[type.label, { color: colors.onCourse }]}>New idea</Text>
-    </Pressable>
+      <Pressable
+        onPress={openCapture}
+        accessibilityRole="button"
+        accessibilityLabel="New idea"
+        style={({ pressed }) => [
+          styles.fab,
+          {
+            backgroundColor: colors.course,
+            opacity: pressed ? 0.88 : 1,
+            boxShadow: `0 2px 6px ${colors.shadow}`,
+          },
+        ]}>
+        <Icon name="add" color={colors.onCourse} />
+        <Text style={[type.label, { color: colors.onCourse }]}>New idea</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -101,10 +122,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fab: {
+  fabWrap: {
     position: 'absolute',
     right: spacing.md,
-    height: 56,
+  },
+  fab: {
+    height: FAB_HEIGHT,
     paddingHorizontal: spacing.md,
     borderRadius: radius.lg,
     flexDirection: 'row',

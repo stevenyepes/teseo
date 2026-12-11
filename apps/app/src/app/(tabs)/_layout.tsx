@@ -2,6 +2,7 @@ import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 
 import { BottomNav, NewIdeaFab } from '@/features/shell/bottom-nav';
+import { FabScrollProvider } from '@/features/shell/fab-scroll';
 import { NAV_ITEMS, RAIL_BREAKPOINT } from '@/features/shell/nav';
 import { SideRail } from '@/features/shell/side-rail';
 import { useColors } from '@/theme';
@@ -15,22 +16,24 @@ export default function ShellLayout() {
   const wide = useWindowDimensions().width >= RAIL_BREAKPOINT;
 
   return (
-    <Tabs
-      style={[
-        styles.root,
-        { flexDirection: wide ? 'row' : 'column', backgroundColor: colors.paper },
-      ]}>
-      {wide ? <SideRail /> : null}
-      <TabSlot style={styles.slot} />
-      {/* Declares the routes; the visible controls are the bar and rail. */}
-      <TabList style={styles.hidden}>
-        {NAV_ITEMS.map((item) => (
-          <TabTrigger key={item.name} name={item.name} href={item.href} />
-        ))}
-      </TabList>
-      {wide ? null : <BottomNav />}
-      {wide ? null : <NewIdeaFab />}
-    </Tabs>
+    <FabScrollProvider>
+      <Tabs
+        style={[
+          styles.root,
+          { flexDirection: wide ? 'row' : 'column', backgroundColor: colors.paper },
+        ]}>
+        {wide ? <SideRail /> : null}
+        <TabSlot style={styles.slot} />
+        {/* Declares the routes; the visible controls are the bar and rail. */}
+        <TabList style={styles.hidden}>
+          {NAV_ITEMS.map((item) => (
+            <TabTrigger key={item.name} name={item.name} href={item.href} />
+          ))}
+        </TabList>
+        {wide ? null : <BottomNav />}
+        {wide ? null : <NewIdeaFab />}
+      </Tabs>
+    </FabScrollProvider>
   );
 }
 

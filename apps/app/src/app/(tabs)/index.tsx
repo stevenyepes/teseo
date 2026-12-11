@@ -12,12 +12,12 @@ import { AGENTS_SQL, BOARD_SQL, type BoardRow, PROJECTS_SQL } from '@/features/b
 import { StageList } from '@/features/board/stage-list';
 import { STAGE_LABELS } from '@/features/board/stages';
 import { useNow } from '@/features/board/use-now';
+import { useFabScroll } from '@/features/shell/fab-scroll';
+import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { RAIL_BREAKPOINT } from '@/features/shell/nav';
 import { radius, spacing, type, useColors } from '@/theme';
 
-/** Room below the content so the New idea FAB never covers the last row. */
-const FAB_CLEARANCE = 96;
 /** Narrowest web column before the board scrolls sideways. */
 const COLUMN_MIN = 200;
 /** Agent sessions older than this are left off the board. */
@@ -26,6 +26,7 @@ const IN_FLIGHT: Stage[] = ['discovery', 'orchestrating', 'testing'];
 
 export default function BoardScreen() {
   const colors = useColors();
+  const fabScroll = useFabScroll();
   const wide = useWindowDimensions().width >= RAIL_BREAKPOINT;
   const now = useNow();
   const { project } = useLocalSearchParams<{ project?: string }>();
@@ -62,6 +63,7 @@ export default function BoardScreen() {
   return (
     <ScrollView
       style={{ backgroundColor: colors.paper }}
+      {...fabScroll}
       contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
       <HeaderBand title={current?.name ?? 'Board'} subtitle={subtitle}>
         <ProjectPicker

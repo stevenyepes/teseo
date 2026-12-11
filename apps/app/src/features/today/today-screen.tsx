@@ -8,6 +8,8 @@ import { SyntheticDataTools } from '@/features/derived/dev-tools';
 import { undoOverride } from '@/features/derived/overrides';
 import { type FeatureInfo, useDayTimeline } from '@/features/derived/use-timeline';
 import { formatHours, formatLeadHours } from '@/features/feature/totals';
+import { useFabScroll } from '@/features/shell/fab-scroll';
+import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
@@ -21,12 +23,11 @@ import { StretchEditor } from './stretch-editor';
 
 /** Readable line length on wide screens. */
 const MAX_WIDTH = 720;
-/** Room below the content so the New idea FAB never covers the last row. */
-const FAB_CLEARANCE = 96;
 
 /** J6: the day as a vertical route, with its numbers and edits. `?day=YYYY-MM-DD` picks a past day. */
 export function TodayScreen() {
   const colors = useColors();
+  const fabScroll = useFabScroll();
   const now = useNow();
   const timeZone = systemTimeZone();
   const today = localDay(now, timeZone);
@@ -48,7 +49,10 @@ export function TodayScreen() {
   const isToday = day === today;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.paper }} contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
+    <ScrollView
+      style={{ backgroundColor: colors.paper }}
+      {...fabScroll}
+      contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
       <HeaderBand title={isToday ? 'Today' : formatDay(day, { weekday: 'long' })} subtitle={formatDay(day)}>
         <StepPicker
           unit="day"
