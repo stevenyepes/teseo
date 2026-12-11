@@ -3,10 +3,11 @@
 mod auth;
 mod config;
 mod event;
+mod install;
 mod queue;
 mod sync;
 
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -44,6 +45,31 @@ enum Command {
     QueuePath,
     /// Upload queued events to Teseo. Hooks also run this in the background.
     Sync,
+    /// Add Teseo's hooks to Claude Code (~/.claude/settings.json) and Codex (~/.codex/hooks.json).
+    ///
+    /// Shows the changes and asks before writing. Other settings and hooks are kept, the old file
+    /// is saved next to it as `<file>.teseo-backup`, and running it again changes nothing.
+    InstallHooks {
+        /// Only Claude Code (with --codex, both).
+        #[arg(long)]
+        claude_code: bool,
+        /// Only Codex (with --claude-code, both).
+        #[arg(long)]
+        codex: bool,
+        /// Remove Teseo's hooks instead.
+        #[arg(long)]
+        uninstall: bool,
+        /// Write without asking.
+        #[arg(long, short)]
+        yes: bool,
+        /// Show the changes and stop.
+        #[arg(long)]
+        dry_run: bool,
+        /// The teseo binary the hooks run. Defaults to this binary's path, so agents launched
+        /// from the Dock or a GUI app find it without your shell's PATH.
+        #[arg(long)]
+        binary: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -105,6 +131,21 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Sync => sync_command(),
+        Command::InstallHooks {
+            claude_code,
+            codex,
+            uninstall,
+            yes,
+            dry_run,
+            binary,
+        } => install_hooks(InstallOptions {
+            claude_code,
+            codex,
+            uninstall,
+            yes,
+            dry_run,
+            binary,
+        }),
     }
 }
 
@@ -221,6 +262,148 @@ fn sync_command() -> Result<()> {
     } else {
         let plural = if report.uploaded == 1 { "" } else { "s" };
         println!("Uploaded {} event{plural}.", report.uploaded);
+    }
+    Ok(())
+}
+
+struct InstallOptions {
+    claude_code: bool,
+    codex: bool,
+    uninstall: bool,
+    yes: bool,
+    dry_run: bool,
+    binary: Option<String>,
+}
+
+fn install_hooks(options: InstallOptions) -> Result<()> {
+    use install::Agent;
+
+    let explicit = options.claude_code || options.codex;
+    let mut agents = Vec::new();
+    for (agent, chosen) in [
+        (Agent::ClaudeCode, options.claude_code),
+        (Agent::Codex, options.codex),
+    ] {
+        if explicit && !chosen {
+            continue;
+        }
+        // Without flags, only touch agents that are installed on this machine.
+        if !explicit && !options.uninstall && !agent.config_dir()?.is_dir() {
+            println!(
+                "{}: {} not found, skipping (pass --{} to install anyway).",
+                agent.label(),
+                agent.config_dir()?.display(),
+                if agent == Agent::Codex {
+                    "codex"
+                } else {
+                    "claude-code"
+                }
+            );
+            continue;
+        }
+        agents.push(agent);
+    }
+
+    let binary = match options.binary {
+        Some(binary) => binary,
+        None if options.uninstall => String::new(),
+        None => {
+            let exe = std::env::current_exe().context("finding the teseo binary")?;
+            let exe = exe.canonicalize().unwrap_or(exe);
+            let exe = exe.to_string_lossy().into_owned();
+            if exe.contains("/target/debug/") || exe.contains("/target/release/") {
+                eprintln!(
+                    "teseo: warning: hooks will run {exe}, a cargo build output. \
+                     Run `cargo install --path cli` and use the installed teseo, or pass --binary."
+                );
+            }
+            exe
+        }
+    };
+
+    let mut changes = Vec::new();
+    for agent in agents {
+        let path = agent.settings_path()?;
+        let old = install::read_settings(&path)?;
+        let existed = old.is_some();
+        let old = old.unwrap_or_else(|| serde_json::json!({}));
+        let mut new = old.clone();
+        if options.uninstall {
+            install::uninstall(&mut new, agent)?;
+        } else {
+            install::install(&mut new, agent, &binary)?;
+        }
+        if new == old {
+            let state = if options.uninstall {
+                "no Teseo hooks"
+            } else {
+                "up to date"
+            };
+            println!("{}: {} is {state}.", agent.label(), path.display());
+            continue;
+        }
+        let old_text = if existed {
+            install::to_pretty(&old)?
+        } else {
+            String::new()
+        };
+        let new_text = install::to_pretty(&new)?;
+        let verb = if existed { "changes to" } else { "new file" };
+        println!("{}: {verb} {}", agent.label(), path.display());
+        print!("{}", install::line_diff(&old_text, &new_text));
+        println!();
+        changes.push((agent, path, new));
+    }
+
+    if changes.is_empty() || options.dry_run {
+        return Ok(());
+    }
+    if !options.yes {
+        if !std::io::stdin().is_terminal() {
+            bail!("not writing without confirmation; rerun with --yes");
+        }
+        let answer = prompt("Write these changes? [y/N]", None).unwrap_or_default();
+        if !matches!(answer.to_ascii_lowercase().as_str(), "y" | "yes") {
+            println!("Nothing written.");
+            return Ok(());
+        }
+    }
+
+    for (agent, path, settings) in &changes {
+        let backup = install::write_settings(path, settings)?;
+        match backup {
+            Some(backup) => println!(
+                "{}: wrote {} (previous version in {}).",
+                agent.label(),
+                path.display(),
+                backup.display()
+            ),
+            None => println!("{}: wrote {}.", agent.label(), path.display()),
+        }
+    }
+    if options.uninstall {
+        return Ok(());
+    }
+    if changes
+        .iter()
+        .any(|(agent, ..)| *agent == Agent::ClaudeCode)
+    {
+        println!(
+            "Claude Code: new sessions pick up the hooks; restart sessions that are already open."
+        );
+    }
+    if changes.iter().any(|(agent, ..)| *agent == Agent::Codex) {
+        println!(
+            "Codex: trust the new hooks once, with /hooks in the Codex CLI or Settings > Hooks in \
+             the Codex app. Codex skips them until then."
+        );
+    }
+    if config::load(&config::config_path()?)
+        .ok()
+        .flatten()
+        .is_none()
+    {
+        println!("Events queue locally until you run `teseo login`.");
     }
     Ok(())
 }

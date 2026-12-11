@@ -114,7 +114,7 @@ The CLI lane goes first on purpose: the weekly verdict needs at least 10 hours p
   - `cli/README.md` has the Codex config snippet.
 - **Depends on:** none (T1.2 for upload). **Scope:** `cli`. **Size:** S.
 
-### [ ] T1.5 `teseo install-hooks`
+### [x] T1.5 `teseo install-hooks`
 
 - **Goal:** One command wires hooks on a new machine.
 - **Acceptance:** Merges the hook entries into `~/.claude/settings.json` and the Codex config without dropping existing hooks, is idempotent, prints a diff and asks before writing.
