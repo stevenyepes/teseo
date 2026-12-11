@@ -95,6 +95,18 @@ const timeline_overrides = new Table(
   { indexes: { starts: ['starts_at'] } },
 );
 
+/**
+ * When this device last opened each feature (id = feature id). Local only: it never
+ * syncs, so it needs no migration. It clears the board's "Needs you" highlight for
+ * agent stops that happened before the visit (DESIGN.md rule 4).
+ */
+const feature_views = new Table(
+  {
+    seen_at: column.text,
+  },
+  { localOnly: true },
+);
+
 export const AppSchema = new Schema({
   projects,
   features,
@@ -102,6 +114,7 @@ export const AppSchema = new Schema({
   testing_sessions,
   agent_events,
   timeline_overrides,
+  feature_views,
 });
 
 export type Database = (typeof AppSchema)['types'];
