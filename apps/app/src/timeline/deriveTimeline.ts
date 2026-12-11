@@ -48,7 +48,7 @@ export type TimelineOptions = {
 type AgentMode = 'working' | 'idle';
 
 /** A piece of one agent session in which its mode is constant. */
-type Segment = {
+export type Segment = {
   sessionId: string;
   start: number;
   end: number;
@@ -57,11 +57,17 @@ type Segment = {
   idleSince: number;
   /** When Steven last prompted it. */
   lastPrompt: number;
+  /**
+   * For idle segments, when the agent signalled that it needs him (`agent_stopped`,
+   * `needs_input`, or its last subagent finishing). Null while it is only waiting
+   * for a first prompt after `session_start`, which is no signal.
+   */
+  signalSince: number | null;
 };
 
-type Interval = { start: number; end: number };
+export type Interval = { start: number; end: number };
 type TestingInterval = Interval & { featureId: string | null };
-type Painted = {
+export type Painted = {
   start: number;
   end: number;
   state: TimeState;
@@ -112,6 +118,25 @@ const KIND_ORDER = [
  * Unassigned (or Away).
  */
 export function deriveTimeline(day: string, inputs: TimelineInputs, options: TimelineOptions = {}): Stretch[] {
+  return deriveDay(day, inputs, options).stretches.map((s) => ({
+    start: toIso(s.start),
+    end: toIso(s.end),
+    state: s.state,
+    featureId: s.featureId,
+  }));
+}
+
+/** What `deriveTimeline` works out for a day, in epoch milliseconds, for the metrics. */
+export type DayDerivation = {
+  bounds: Interval;
+  /** Final stretches after overrides, rounded to the minute, as `deriveTimeline` returns them. */
+  stretches: Painted[];
+  /** Pieces of each agent session with a constant mode (not clipped to the day). */
+  segments: Segment[];
+  links: SessionLinks;
+};
+
+export function deriveDay(day: string, inputs: TimelineInputs, options: TimelineOptions = {}): DayDerivation {
   const timeZone = options.timeZone ?? systemTimeZone();
   const away = minutes(options.awayThresholdMinutes ?? 15);
   const maxGap = minutes(options.maxSessionGapMinutes ?? 180);
@@ -149,7 +174,7 @@ export function deriveTimeline(day: string, inputs: TimelineInputs, options: Tim
   }
 
   const withOverrides = applyOverrides(painted, inputs.overrides, bounds);
-  return finish(withOverrides);
+  return { bounds, stretches: finish(withOverrides), segments, links };
 }
 
 function buildSegments(events: (EventRow & { at: number })[], away: number, maxGap: number): Segment[] {
@@ -166,6 +191,7 @@ function buildSegments(events: (EventRow & { at: number })[], away: number, maxG
     let subagents = 0;
     let mode: AgentMode | null = null;
     let idleSince = list[0].at;
+    let signalSince: number | null = null;
     let lastPrompt = -Infinity;
     list.forEach((e, i) => {
       switch (e.kind) {
@@ -194,7 +220,11 @@ function buildSegments(events: (EventRow & { at: number })[], away: number, maxG
           main = 'idle';
       }
       const effective: AgentMode = main === 'working' || subagents > 0 ? 'working' : 'idle';
-      if (effective === 'idle' && mode !== 'idle') idleSince = e.at;
+      if (effective === 'idle' && mode !== 'idle') {
+        idleSince = e.at;
+        signalSince = null;
+      }
+      if (effective === 'idle' && signalSince === null && e.kind !== 'session_start') signalSince = e.at;
       mode = effective;
 
       const next = list[i + 1];
@@ -210,6 +240,7 @@ function buildSegments(events: (EventRow & { at: number })[], away: number, maxG
           mode,
           idleSince,
           lastPrompt,
+          signalSince: mode === 'idle' ? signalSince : null,
         });
     });
   }
@@ -365,7 +396,7 @@ function push(list: Painted[], next: Painted) {
   } else list.push(next);
 }
 
-function finish(stretches: Painted[]): Stretch[] {
+function finish(stretches: Painted[]): Painted[] {
   const rounded: Painted[] = [];
   for (const s of stretches) {
     const r = {
@@ -375,10 +406,5 @@ function finish(stretches: Painted[]): Stretch[] {
     };
     if (r.end > r.start) push(rounded, r);
   }
-  return rounded.map((s) => ({
-    start: toIso(s.start),
-    end: toIso(s.end),
-    state: s.state,
-    featureId: s.featureId,
-  }));
+  return rounded;
 }
