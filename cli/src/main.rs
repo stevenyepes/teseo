@@ -4,10 +4,12 @@ mod auth;
 mod config;
 mod event;
 mod features;
+mod ignore;
 mod install;
 mod queue;
 mod rest;
 mod sync;
+mod workspace;
 
 use std::io::{BufRead, IsTerminal, Read, Write};
 
@@ -64,6 +66,17 @@ enum Command {
         /// Found a bug: stop testing and bounce the feature back to Orchestrating.
         #[arg(long)]
         bug: bool,
+    },
+    /// Stop recording agent work in a repo, worktree or folder, or in repos matching a pattern.
+    ///
+    /// Give a path (`.`, `~/work`), a remote URL, or a repo key glob (`github.com/acme/*`). A
+    /// pattern covers everything under it. Matching events are dropped before they are queued,
+    /// so they never leave this machine. Without arguments, lists what is ignored.
+    Ignore { patterns: Vec<String> },
+    /// Record agent work again for a pattern that `teseo ignore` added.
+    Unignore {
+        #[arg(required = true)]
+        patterns: Vec<String>,
     },
     /// Add Teseo's hooks to Claude Code (~/.claude/settings.json) and Codex (~/.codex/hooks.json).
     ///
@@ -125,6 +138,11 @@ fn run(command: Command) -> Result<()> {
             let Some(event) = event else {
                 return Ok(());
             };
+            // Ignored repos never reach the queue. An unreadable list drops the event too
+            // (the error is swallowed like any hook error), so ignored work is never recorded.
+            if ignore::load(&ignore::path()?)?.matches(&event) {
+                return Ok(());
+            }
             let paths = queue::Paths::from_env()?;
             // Tool calls are frequent: keep one `agent_active` per session per window,
             // whichever agent sent it.
@@ -161,6 +179,8 @@ fn run(command: Command) -> Result<()> {
             };
             test_command(action)
         }
+        Command::Ignore { patterns } => ignore_command(&patterns),
+        Command::Unignore { patterns } => unignore_command(&patterns),
         Command::InstallHooks {
             claude_code,
             codex,
@@ -359,6 +379,66 @@ fn start_command(query: &str) -> Result<()> {
 fn test_command(action: features::TestAction) -> Result<()> {
     let (place, mut store) = feature_context()?;
     println!("{}", features::test(&mut store, &place, action, &now())?);
+    Ok(())
+}
+
+/// Normalises each argument the way `teseo ignore` stores it.
+fn ignore_patterns(args: &[String]) -> Result<Vec<String>> {
+    let cwd = std::env::current_dir().context("reading the current directory")?;
+    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+    args.iter()
+        .map(|arg| ignore::normalize(arg, &cwd, home.as_deref()))
+        .collect()
+}
+
+fn ignore_command(args: &[String]) -> Result<()> {
+    let path = ignore::path()?;
+    let mut list = ignore::load(&path)?;
+    if args.is_empty() {
+        if list.patterns.is_empty() {
+            println!("Nothing is ignored. Add a repo with `teseo ignore <path or pattern>`.");
+        } else {
+            println!("Ignored ({}):", path.display());
+            for pattern in &list.patterns {
+                println!("  {pattern}");
+            }
+        }
+        return Ok(());
+    }
+    for pattern in ignore_patterns(args)? {
+        if list.add(pattern.clone()) {
+            println!("Ignoring {pattern}");
+        } else {
+            println!("Already ignoring {pattern}");
+        }
+    }
+    ignore::save(&path, &list)?;
+    println!(
+        "Agent events from these places are dropped from now on; events already queued or \
+         uploaded stay."
+    );
+    Ok(())
+}
+
+fn unignore_command(args: &[String]) -> Result<()> {
+    let path = ignore::path()?;
+    let mut list = ignore::load(&path)?;
+    let normalized = ignore_patterns(args)?;
+    let mut missing = Vec::new();
+    for (arg, pattern) in args.iter().zip(normalized) {
+        // Accept the pattern exactly as `teseo ignore` listed it, too.
+        match list.remove(&[pattern, arg.trim().to_owned()]) {
+            Some(removed) => println!("No longer ignoring {removed}"),
+            None => missing.push(arg.as_str()),
+        }
+    }
+    ignore::save(&path, &list)?;
+    if !missing.is_empty() {
+        bail!(
+            "not in the ignore list: {}. Run `teseo ignore` to see the list.",
+            missing.join(", ")
+        );
+    }
     Ok(())
 }
 

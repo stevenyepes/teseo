@@ -59,7 +59,8 @@ pub trait Store {
     fn unlink_others(&mut self, repo_path: &str, branch: &str, keep_id: &str) -> Result<()>;
 }
 
-/// Where the command runs: the git repo root (as hooks record it) and its branch.
+/// Where the command runs: the main checkout (as hooks record it, shared by every worktree)
+/// and the branch checked out here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub repo_path: String,
@@ -80,13 +81,19 @@ impl Place {
 /// Finds the repo and branch of `cwd` with git, like the hooks do.
 pub fn current_place(cwd: &str) -> Result<Place> {
     use crate::event::{Context, SystemContext};
-    let Some(repo_path) = SystemContext.repo_root(cwd) else {
+    let Some(workspace) = SystemContext.workspace(cwd) else {
         bail!("not inside a git repository; run this from the feature's repo");
     };
-    let Some(branch) = SystemContext.branch(&repo_path) else {
-        bail!("HEAD is detached in {repo_path}; check out the feature's branch first");
+    let Some(branch) = SystemContext.branch(workspace.checkout()) else {
+        bail!(
+            "HEAD is detached in {}; check out the feature's branch first",
+            workspace.checkout()
+        );
     };
-    Ok(Place { repo_path, branch })
+    Ok(Place {
+        repo_path: workspace.repo_path,
+        branch,
+    })
 }
 
 fn stage_label(stage: &str) -> &str {

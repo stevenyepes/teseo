@@ -65,7 +65,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 - **Acceptance:** one additive migration (backward compatible with the current prod app); `feature_branches` with grants to `authenticated`, owner RLS and a place in the `powersync` publication; `sync-config.yaml` and `apps/app/src/db/schema.ts` updated; v1 `features.repo_path` and `branch` untouched; local stack resets cleanly and `npm run test:e2e` passes.
 - **Depends on:** none. **Scope:** `db`. **Size:** S.
 
-### [ ] V2.2 CLI workspace detection and ignore list
+### [x] V2.2 CLI workspace detection and ignore list
 
 - **Goal:** every queued event says which repo, worktree and agent it came from.
 - **Context:** `cli/src/event.rs` (`Context` trait), contract sections Repo key and Columns.
