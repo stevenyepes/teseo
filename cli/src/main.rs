@@ -6,6 +6,7 @@ mod event;
 mod features;
 mod ignore;
 mod install;
+mod link;
 mod queue;
 mod rest;
 mod sync;
@@ -318,6 +319,19 @@ fn sync_command() -> Result<()> {
         eprintln!(
             "teseo: dropped {} unreadable queue lines",
             report.dropped_invalid
+        );
+    }
+    if report.dropped_hidden > 0 {
+        println!(
+            "Skipped {} events from hidden projects.",
+            report.dropped_hidden
+        );
+    }
+    let linked = &report.linked;
+    if linked.projects_created + linked.features_created + linked.branches_linked > 0 {
+        println!(
+            "Linked {} branches ({} new projects, {} new features).",
+            linked.branches_linked, linked.projects_created, linked.features_created
         );
     }
     if report.uploaded == 0 {

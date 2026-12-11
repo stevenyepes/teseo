@@ -4,7 +4,7 @@ Plan for Teseo v2, starting with phase 1 (automatic linking). Product truth: [v2
 
 ## Status
 
-Spec approved 2026-12-11 with the recommended answers to its open questions. Phase 1 wave 1 (V2.1, V2.2, V2.3) can run in parallel now.
+Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2: V2.4 and V2.5 in parallel; V2.7 follows V2.4.
 
 ## Phase 1 contract
 
@@ -59,7 +59,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 
 ## Phase 1: Automatic linking
 
-### [ ] V2.1 Migration for automatic linking
+### [x] V2.1 Migration for automatic linking
 
 - **Goal:** the schema in the contract above, live locally and ready for hosted.
 - **Acceptance:** one additive migration (backward compatible with the current prod app); `feature_branches` with grants to `authenticated`, owner RLS and a place in the `powersync` publication; `sync-config.yaml` and `apps/app/src/db/schema.ts` updated; v1 `features.repo_path` and `branch` untouched; local stack resets cleanly and `npm run test:e2e` passes.
@@ -89,6 +89,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 ### [ ] V2.5 App: auto-created projects and features
 
 - **Goal:** Steven can see and fix what was created for him.
+- **Context:** approved UX: [Teseo v2 UX mockups](https://claude.ai/artifact/1ovWGJfp3LdykT3GTDBMny) (Board "Name me" card, Feature detail branches list).
 - **Acceptance:** auto-created projects and features are marked; features with `title_generated` show a "name me" mark until renamed; rename clears it; merge two features (moves branch links and writes `reassign_session` overrides, never edits raw events); hide a project; feature detail lists its branches and worktrees; Today shows "Unassigned in <project>" (from `DaySession.projectId`); the timeline queries load `agent_events.repo_key` and `agent_id`, `projects.repo_key` and `default_branch`, and `feature_branches` into `TimelineInputs`.
 - **Depends on:** V2.1, V2.3. **Scope:** `app`. **Size:** M.
 
@@ -98,13 +99,20 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 - **Acceptance:** an E2E test feeds hook input from a new repo and branch through the CLI, syncs, and sees a linked feature on the board; `README.md`, `docs/TASKS-v2.md` and the CLI help updated.
 - **Depends on:** V2.4, V2.5. **Scope:** `e2e`. **Size:** S.
 
+### [ ] V2.7 Machines
+
+- **Goal:** every agent run says which machine it ran on, by a name Steven chose.
+- **Context:** spec "Domain model", Machine. Hooks already send the hostname as `agent_events.machine`, but a Mac's hostname changes with the network.
+- **Acceptance:** additive migration with a `machines` table (`id`, `owner_id`, `name`, `os`, `hostname`, `last_seen_at`; RLS, grants, publication, sync config, local schema) and `agent_events.machine_id`; `teseo login` makes a stable machine id (UUID v4) once and asks for a friendly name (default: the hostname), kept in the CLI config; `teseo machine <name>` renames it; hooks add `machine_id` to events; sync upserts the `machines` row before uploading; v1 events with only `machine` still show their hostname.
+- **Depends on:** V2.4 (same sync code). **Scope:** `db`, `cli`. **Size:** S. Requested by Steven 2026-12-11.
+
 ### Waves and merge order
 
 | Wave | DB | CLI | Engine | UI |
 | --- | --- | --- | --- | --- |
 | 1 | V2.1 (merge 1st) | V2.2 (merge 2nd) | V2.3 (merge 3rd) | |
 | 2 | | V2.4 (merge 4th) | | V2.5 (merge 5th) |
-| 3 | V2.6 (merge 6th) | | | |
+| 3 | V2.6 (merge 7th) | V2.7 (merge 6th) | | |
 
 Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 starts uploading new columns.
 
