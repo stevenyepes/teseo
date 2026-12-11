@@ -82,12 +82,13 @@ Restart the dev server (`npm run web`), create your account, confirm it, sign in
 
 ## Changing the schema
 
-1. Add a migration in `supabase/migrations/` and test it locally with `npm run backend:reset`.
+1. Add a migration in `supabase/migrations/`, apply it locally with `npm run backend:reset`, and run `npm run test:e2e`: its schema tests catch a missing grant, publication entry, sync stream or app schema column.
 2. Grant the Data API access for every new table, as `20261210010000_data_api_grants.sql` does. The local stack has `auto_expose_new_tables: false` to match hosted, so a missing grant fails locally too.
 3. Add a new table to the `powersync` publication (`alter publication powersync add table public.<name>;`) in the same migration.
 4. Apply it to the hosted project: `npx supabase db push --remote`. Without `--remote` the CLI targets the local Docker database.
 5. If `powersync/sync-config.yaml` changed, paste it into PowerSync **Sync Streams** and **Deploy** again. Deploy the database change first, then the sync config.
 6. Update `apps/app/src/db/schema.ts` and ship the app.
+7. Run `npm run smoke:hosted` (or the **Hosted smoke test** workflow) to check the hosted backend end to end. See [testing.md](testing.md).
 
 ## Troubleshooting
 

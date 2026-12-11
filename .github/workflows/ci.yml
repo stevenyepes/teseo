@@ -39,6 +39,36 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+  e2e:
+    # The local Docker stack (Supabase CLI + PowerSync) with the CLI and web app against it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+      - run: npm ci
+      - name: Start the local backend
+        run: ./scripts/local-setup.sh -x studio,imgproxy,vector,logflare,edge-runtime,realtime,storage-api,mailpit,postgres-meta,supavisor
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: e2e/playwright-report
+          retention-days: 7
+      - if: failure()
+        name: Backend logs
+        run: docker logs teseo-powersync-powersync-1 2>&1 | tail -100
+
   commitlint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

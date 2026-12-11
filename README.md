@@ -63,7 +63,8 @@ Create an account in the app (any email, no confirmation locally). Open a second
 | PowerSync | http://localhost:8080 |
 
 - `npm run backend:stop` stops everything. Data is kept.
-- `npm run backend:reset` re-applies migrations and wipes data.
+- `npm run backend:reset` re-applies migrations and wipes data, PowerSync's bucket storage included.
+- `npm run test:e2e` runs the end-to-end tests against it. See [docs/testing.md](docs/testing.md).
 - On a phone or emulator, replace `localhost` in `apps/app/.env.local` with your computer's LAN IP. Native builds need a development build (`npx expo run:ios`), not Expo Go.
 
 ### Hosted backend

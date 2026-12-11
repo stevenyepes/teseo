@@ -1,0 +1,52 @@
+name: Hosted smoke test
+
+# Runs the E2E suite against the hosted Supabase + PowerSync Cloud as a dedicated
+# test user. Daily, so breakage shows up early and the free tiers never pause.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: hosted-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TESEO_E2E_TARGET: hosted
+      # Public values (repository variables): the app ships them anyway.
+      TESEO_E2E_SUPABASE_URL: ${{ vars.TESEO_E2E_SUPABASE_URL }}
+      TESEO_E2E_ANON_KEY: ${{ vars.TESEO_E2E_ANON_KEY }}
+      TESEO_E2E_POWERSYNC_URL: ${{ vars.TESEO_E2E_POWERSYNC_URL }}
+      # The dedicated test user (repository secrets). Never a real account.
+      TESEO_E2E_EMAIL: ${{ secrets.TESEO_E2E_EMAIL }}
+      TESEO_E2E_PASSWORD: ${{ secrets.TESEO_E2E_PASSWORD }}
+    steps:
+      - name: Check configuration
+        run: |
+          for name in TESEO_E2E_SUPABASE_URL TESEO_E2E_ANON_KEY TESEO_E2E_POWERSYNC_URL TESEO_E2E_EMAIL TESEO_E2E_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set (see docs/testing.md)"; missing=1; fi
+          done
+          exit ${missing:-0}
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-smoke-report
+          path: e2e/playwright-report
+          retention-days: 7
