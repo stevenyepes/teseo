@@ -5,13 +5,19 @@ import { dayMetrics, type DayMetrics, type MetricsOptions } from './metrics';
 import { toMs } from './time';
 import type { OverrideRow } from './types';
 
-/** One agent session as Today shows it: where it ran, what it is linked to, when it was open that day. */
+/**
+ * One agent session as Today shows it: where it ran, what it is linked to, when it was
+ * open that day. A session that switched branch shows once per branch it worked on.
+ */
 export type DaySession = Interval & {
+  /** Link key: the agent session id, or `<session id>#<event id>` for a later piece (see linkWork). */
   sessionId: string;
   repoPath: string | null;
   branch: string | null;
   /** Null for Unassigned. */
   featureId: string | null;
+  /** Null outside any known project. With no feature, this is "Unassigned in <project>". */
+  projectId: string | null;
 };
 
 /** A stretch of the day's route, in epoch milliseconds. */
@@ -41,7 +47,7 @@ export type DayView = {
  * `inputs` should cover the day plus a few hours before it.
  */
 export function dayView(day: string, inputs: TimelineInputs, options: MetricsOptions = {}): DayView {
-  const { bounds, stretches, segments, links } = deriveDay(day, inputs, options);
+  const { bounds, stretches, segments, links, projectLinks, keys } = deriveDay(day, inputs, options);
 
   const byId = new Map<string, DaySession>();
   for (const seg of segments) {
@@ -60,13 +66,17 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
         repoPath: null,
         branch: null,
         featureId: links.get(seg.sessionId) ?? null,
+        projectId: projectLinks.get(seg.sessionId) ?? null,
       });
     }
   }
   // Where each session ran: its latest event's repo and branch.
   const latest = new Map<string, number>();
+  const rawIds = new Set<string>();
   for (const e of inputs.events) {
-    const s = e.session_id ? byId.get(e.session_id) : undefined;
+    const key = keys.get(e.id);
+    const s = key ? byId.get(key) : undefined;
+    if (s && e.session_id) rawIds.add(e.session_id);
     const at = toMs(e.occurred_at);
     if (!s || !(at >= (latest.get(s.sessionId) ?? -Infinity))) continue;
     latest.set(s.sessionId, at);
@@ -93,20 +103,20 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
     stretches: route,
     sessions,
     metrics: dayMetrics(day, inputs, options),
-    lastOverride: lastOverrideFor(inputs.overrides, bounds, byId),
+    lastOverride: lastOverrideFor(inputs.overrides, bounds, (id) => byId.has(id) || rawIds.has(id)),
   };
 }
 
 function lastOverrideFor(
   overrides: readonly OverrideRow[],
   bounds: Interval,
-  sessions: Map<string, DaySession>,
+  hasSession: (id: string) => boolean,
 ): OverrideRow | null {
   let found: OverrideRow | null = null;
   for (const o of overrides) {
     const touches =
       o.kind === 'reassign_session'
-        ? !!o.session_id && sessions.has(o.session_id)
+        ? !!o.session_id && hasSession(o.session_id)
         : toMs(o.starts_at) < bounds.end && toMs(o.ends_at) > bounds.start;
     if (touches && (!found || (o.created_at ?? '') > (found.created_at ?? ''))) found = o;
   }

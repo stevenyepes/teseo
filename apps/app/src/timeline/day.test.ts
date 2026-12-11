@@ -53,8 +53,8 @@ describe('dayView', () => {
   it('lists the sessions of the day with where they ran and their link', () => {
     const view = dayView(DAY, inputs({ events: [...linked, ...loose] }), OPTIONS);
     expect(view.sessions).toEqual([
-      { sessionId: 's1', start: ms('09:00'), end: ms('09:35'), repoPath: REPO, branch: 'feat/one', featureId: 'f1' },
-      { sessionId: 's2', start: ms('10:00'), end: ms('10:21'), repoPath: REPO, branch: 'main', featureId: null },
+      { sessionId: 's1', start: ms('09:00'), end: ms('09:35'), repoPath: REPO, branch: 'feat/one', featureId: 'f1', projectId: 'p' },
+      { sessionId: 's2', start: ms('10:00'), end: ms('10:21'), repoPath: REPO, branch: 'main', featureId: null, projectId: null },
     ]);
   });
 
@@ -94,5 +94,46 @@ describe('dayView', () => {
     expect(view.sessions.find((s) => s.sessionId === 's2')?.featureId).toBe('f1');
     // o1 is newer but changes another day.
     expect(view.lastOverride?.id).toBe('o2');
+  });
+
+  it('splits a session that switches branch, without the first piece staying open', () => {
+    const f2: FeatureRow = { ...f1, id: 'f2', branch: 'feat/two' };
+    const events = [
+      ...session('s3', 'feat/one', [
+        ['09:00', 'prompt_submitted'],
+        ['09:20', 'agent_active'],
+      ]),
+      ...session('s3', 'feat/two', [
+        ['09:30', 'agent_active'],
+        ['09:50', 'agent_stopped'],
+        ['09:55', 'session_end'],
+      ]),
+    ];
+    const view = dayView(DAY, inputs({ events, features: [f1, f2] }), OPTIONS);
+    const second = view.sessions[1];
+    expect(view.sessions.map((s) => [s.branch, s.featureId, s.start, s.end])).toEqual([
+      ['feat/one', 'f1', ms('09:00'), ms('09:30')],
+      ['feat/two', 'f2', ms('09:30'), ms('09:55')],
+    ]);
+    expect(second.sessionId).toMatch(/^s3#/);
+    expect(view.stretches.map((s) => [s.state, s.featureId, s.start, s.end])).toEqual([
+      ['waiting', 'f1', ms('09:00'), ms('09:30')],
+      ['waiting', 'f2', ms('09:30'), ms('09:50')],
+      ['steering', 'f2', ms('09:50'), ms('09:55')],
+    ]);
+    // An override on the whole session still counts as this day's for Undo.
+    const overrides: OverrideRow[] = [
+      {
+        id: 'o3',
+        kind: 'reassign_session',
+        session_id: 's3',
+        feature_id: null,
+        state: null,
+        starts_at: null,
+        ends_at: null,
+        created_at: '2026-12-07T23:00:00.000Z',
+      },
+    ];
+    expect(dayView(DAY, inputs({ events, features: [f1, f2], overrides }), OPTIONS).lastOverride?.id).toBe('o3');
   });
 });
