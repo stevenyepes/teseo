@@ -63,8 +63,13 @@ jobs:
           PROJECT_REF: ${{ vars[format('{0}_SUPABASE_PROJECT_REF', env.PREFIX)] }}
         run: |
           test -n "$PROJECT_REF" || { echo "::error::${PREFIX}_SUPABASE_PROJECT_REF is not set"; exit 1; }
+          # config.jsonc points local Auth at the gitignored signing_keys.json, and the CLI
+          # reads it on every command. A throwaway key satisfies it; the hosted project
+          # never sees it.
+          echo "[]" > supabase/signing_keys.json
+          npx supabase gen signing-key --algorithm ES256 --append
           npx supabase link --project-ref "$PROJECT_REF"
-          npx supabase db push --linked --yes
+          npx supabase db push --remote --yes
       - name: Deploy sync config
         env:
           PS_ADMIN_TOKEN: ${{ secrets.PS_ADMIN_TOKEN }}
