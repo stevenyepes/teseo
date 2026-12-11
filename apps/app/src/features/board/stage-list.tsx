@@ -44,6 +44,8 @@ function dotColor(f: BoardRow, agent: AgentStatus | undefined, colors: Palette):
 
 function statusLine(f: BoardRow, agent: AgentStatus | undefined, now: number): string | null {
   const parts: string[] = [];
+  // Auto-created features say so, with the branch they came from (V2.5).
+  if (f.origin === 'auto_branch') parts.push(f.link_branch ? `Auto · ${f.link_branch}` : 'Auto');
   if (agent) parts.push(agentLine(agent, now));
   else if (f.why) parts.push(f.why);
   if (f.testing_active) parts.push('Testing now');
@@ -91,7 +93,8 @@ function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
   const needsYou = agent?.needsYou ?? false;
   const line = statusLine(feature, agent, now);
   const actions = actionsFor(feature);
-  const pill = needsYou ? <NeedsYouPill /> : null;
+  const nameMe = !!feature.title_generated;
+  const pill = needsYou ? <NeedsYouPill /> : nameMe ? <NameMePill featureId={feature.id} /> : null;
 
   return (
     <View
@@ -100,6 +103,8 @@ function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
         !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
         // A waiting agent stays lit (DESIGN.md rule 4).
         needsYou && { backgroundColor: colors.courseTint },
+        // A title made from a branch name: a dashed card until Steven names it.
+        nameMe && [styles.nameMe, { borderColor: colors.ink3 }],
       ]}>
       <View style={[styles.dot, { backgroundColor: dotColor(feature, agent, colors) }]} />
       <View style={styles.body}>
@@ -145,6 +150,25 @@ export function NeedsYouPill() {
   );
 }
 
+/** Marks a feature whose title was made from its branch; opens it with the name field focused. */
+function NameMePill({ featureId }: { featureId: string }) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/feature/[id]', params: { id: featureId, rename: '1' } })}
+      accessibilityRole="button"
+      accessibilityLabel="Name me: give this auto-created feature a name"
+      hitSlop={spacing.xs}
+      style={({ pressed }) => [
+        styles.pill,
+        styles.nameMePill,
+        { borderColor: colors.ink2, backgroundColor: pressed ? colors.surface2 : undefined },
+      ]}>
+      <Text style={[type.caption, styles.pillText, { color: colors.ink2 }]}>Name me</Text>
+    </Pressable>
+  );
+}
+
 const DOT = 10;
 
 const styles = StyleSheet.create({
@@ -168,6 +192,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   pillText: { fontFamily: type.label.fontFamily },
+  nameMe: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: radius.md, margin: spacing.xs },
+  nameMePill: { borderWidth: 1, borderStyle: 'dashed' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   action: {
     paddingHorizontal: spacing.smd,

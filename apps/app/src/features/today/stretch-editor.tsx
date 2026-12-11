@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { TimeState } from '@/db/schema';
+import { machineLabel } from '@/features/derived/machine';
 import { deleteRange, reassignSession, setRange } from '@/features/derived/overrides';
 import type { FeatureInfo } from '@/features/derived/use-timeline';
 import { divider, OutlineButton } from '@/features/shell/ui';
@@ -17,6 +18,8 @@ type Props = {
   sessions: DaySession[];
   /** Features to offer, most likely first. */
   features: FeatureInfo[];
+  /** Project name by id, for "in <project>" on each agent session. */
+  projectName?: (id: string) => string | null;
   onDone: () => void;
 };
 
@@ -25,7 +28,7 @@ type Props = {
  * are never changed. A stretch with agent sessions is assigned by reassigning those
  * sessions; one without (testing, or a painted range) by painting it for the feature.
  */
-export function StretchEditor({ stretch, sessions, features, onDone }: Props) {
+export function StretchEditor({ stretch, sessions, features, projectName, onDone }: Props) {
   const colors = useColors();
   const { start, end, state, featureId } = stretch;
   const run = (action: () => Promise<unknown>) => async () => {
@@ -69,7 +72,7 @@ export function StretchEditor({ stretch, sessions, features, onDone }: Props) {
         sessions.map((s) => (
           <View key={s.sessionId} style={styles.group}>
             <Text style={[type.section, { color: colors.ink2 }]}>
-              {`AGENT ON ${(s.branch ?? 'no branch').toUpperCase()}`}
+              {sessionHeading(s, projectName)}
             </Text>
             <Text style={[type.caption, { color: colors.ink2 }]}>
               Assigning moves the whole session, every stretch it touched.
@@ -97,6 +100,14 @@ export function StretchEditor({ stretch, sessions, features, onDone }: Props) {
       </View>
     </View>
   );
+}
+
+/** "AGENT ON FEAT/X IN TESEO · STVCLOUDCACHY": the branch, project and machine it ran on. */
+function sessionHeading(s: DaySession, projectName?: (id: string) => string | null): string {
+  const project = s.projectId ? projectName?.(s.projectId) : null;
+  const machine = machineLabel(s);
+  const where = `AGENT ON ${s.branch ?? 'no branch'}${project ? ` IN ${project}` : ''}`;
+  return (machine ? `${where} · ${machine}` : where).toUpperCase();
 }
 
 const styles = StyleSheet.create({

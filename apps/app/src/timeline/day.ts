@@ -14,6 +14,8 @@ export type DaySession = Interval & {
   sessionId: string;
   repoPath: string | null;
   branch: string | null;
+  /** Hostname of the machine its latest event came from. */
+  machine: string | null;
   /** Null for Unassigned. */
   featureId: string | null;
   /** Null outside any known project. With no feature, this is "Unassigned in <project>". */
@@ -65,12 +67,13 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
         end,
         repoPath: null,
         branch: null,
+        machine: null,
         featureId: links.get(seg.sessionId) ?? null,
         projectId: projectLinks.get(seg.sessionId) ?? null,
       });
     }
   }
-  // Where each session ran: its latest event's repo and branch.
+  // Where each session ran: its latest event's repo, branch and machine.
   const latest = new Map<string, number>();
   const rawIds = new Set<string>();
   for (const e of inputs.events) {
@@ -82,6 +85,7 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
     latest.set(s.sessionId, at);
     s.repoPath = e.repo_path ?? s.repoPath;
     s.branch = e.branch ?? s.branch;
+    s.machine = e.machine ?? s.machine;
   }
   const sessions = [...byId.values()].sort((a, b) => a.start - b.start);
 

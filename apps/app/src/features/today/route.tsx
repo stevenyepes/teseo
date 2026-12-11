@@ -17,7 +17,8 @@ const TIME = 84;
 
 type Props = {
   stretches: RouteStretch[];
-  featureTitle: (id: string | null) => string;
+  /** The stretch's feature title, or what its Unassigned work is called ("Unassigned in teseo"). */
+  stretchTitle: (stretch: RouteStretch) => string;
   selected: number | null;
   onSelect: (start: number | null) => void;
   /** Assign for an Unassigned stretch: opens its editor. */
@@ -32,7 +33,7 @@ type Props = {
  * DESIGN.md Signature, Today: the day as a vertical route. Each stretch is drawn in its
  * state's line form, with a control circle at every switch, and a finish at the end.
  */
-export function Route({ stretches, featureTitle, selected, onSelect, onAssign, editor, live }: Props) {
+export function Route({ stretches, stretchTitle, selected, onSelect, onAssign, editor, live }: Props) {
   const colors = useColors();
   const rows = routeRows(stretches);
   const end = stretches.at(-1)?.end;
@@ -46,7 +47,7 @@ export function Route({ stretches, featureTitle, selected, onSelect, onAssign, e
           <View key={row.key}>
             <StretchRow
               stretch={row.stretch}
-              title={featureTitle(row.stretch.featureId)}
+              title={stretchTitle(row.stretch)}
               selected={selected === row.stretch.start}
               onPress={() => onSelect(selected === row.stretch.start ? null : row.stretch.start)}
               onAssign={() => onAssign(row.stretch.start)}
@@ -88,7 +89,7 @@ function StretchRow({ stretch, title, selected, onPress, onAssign, first, colors
   const { start, end, state, featureId } = stretch;
   const duration = formatHours((end - start) / 3_600_000);
   const unassigned = featureId === null && state !== 'away';
-  const who = state === 'away' ? null : unassigned ? 'Unassigned' : title;
+  const who = state === 'away' ? null : title;
   const height = rowHeight(start, end);
 
   return (

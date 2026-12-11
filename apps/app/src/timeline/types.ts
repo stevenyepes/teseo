@@ -13,8 +13,11 @@ import type {
  * types, and tests can build them without filling every column.
  */
 export type EventRow = Pick<AgentEvent, 'id' | 'kind' | 'session_id' | 'repo_path' | 'branch' | 'occurred_at'> &
-  /** v2 columns, optional so v1 queries and tests still fit: `repo_key` and the subagent's `agent_id`. */
-  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id'>>;
+  /**
+   * v2 columns, optional so v1 queries and tests still fit: `repo_key`, the subagent's
+   * `agent_id`, and the `machine` the hook ran on (shown, not used for linking).
+   */
+  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id' | 'machine'>>;
 export type FeatureRow = Pick<Feature, 'id' | 'project_id' | 'slug' | 'stage' | 'repo_path' | 'branch' | 'stage_changed_at'>;
 export type ProjectRow = Pick<Project, 'id' | 'repo_name'> &
   /** v2 columns, optional so v1 queries and tests still fit. */

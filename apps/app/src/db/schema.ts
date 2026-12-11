@@ -100,7 +100,7 @@ const agent_events = new Table(
     /** Short code from the hook payload: start source, end reason, notification type. */
     detail: column.text,
   },
-  { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
+  { indexes: { occurred: ['occurred_at'], session: ['session_id'], repo_branch: ['repo_key', 'branch'] } },
 );
 
 /** Branches that carry a feature's code, created by `teseo start`, the CLI's sync or the app. */

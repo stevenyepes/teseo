@@ -10,7 +10,11 @@ export const SYNTHETIC = {
   project: 'Synthetic (dev)',
   repoName: 'synthetic-repo',
   repoPath: '/synthetic/synthetic-repo',
+  repoKey: 'local/synthetic-repo',
   machine: 'synthetic',
+  /** V2.5: one auto-created feature per day, still named after its branch, worked on in a worktree. */
+  autoBranch: (day: string) => `claude/synthetic-${day}-auto`,
+  worktreePath: (day: string) => `/synthetic/synthetic-repo/.claude/worktrees/synthetic-${day}-auto`,
 } as const;
 
 export type SyntheticRows = {

@@ -14,12 +14,13 @@ import { HeaderBand } from '@/features/shell/header-band';
 import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { spacing, type stateLine, type, useColors } from '@/theme';
-import { addDays, type DayView } from '@/timeline';
+import { addDays, type DayView, type RouteStretch } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { Route } from './route';
 import { STATE_LABELS } from './route-rows';
 import { StretchEditor } from './stretch-editor';
+import { unassignedLabel } from './unassigned';
 
 /** Readable line length on wide screens. */
 const MAX_WIDTH = 720;
@@ -37,7 +38,11 @@ export function TodayScreen() {
   const [selected, setSelected] = useState<number | null>(null);
 
   const titles = useMemo(() => new Map(inputs.features.map((f) => [f.id, f.title ?? 'Untitled'])), [inputs.features]);
-  const featureTitle = (id: string | null) => (id ? (titles.get(id) ?? 'Deleted feature') : 'Unassigned');
+  const projectNames = useMemo(() => new Map(inputs.projects.map((p) => [p.id, p.name])), [inputs.projects]);
+  const stretchTitle = (s: RouteStretch) =>
+    s.featureId
+      ? (titles.get(s.featureId) ?? 'Deleted feature')
+      : unassignedLabel(s, view.sessions, (id) => projectNames.get(id) ?? null);
   const choices = useMemo(() => candidateFeatures(inputs.features, view), [inputs.features, view]);
 
   const go = (next: string) => {
@@ -81,7 +86,7 @@ export function TodayScreen() {
             }>
             <Route
               stretches={view.stretches}
-              featureTitle={featureTitle}
+              stretchTitle={stretchTitle}
               selected={selected}
               onSelect={setSelected}
               onAssign={setSelected}
@@ -93,6 +98,7 @@ export function TodayScreen() {
                     stretch={stretch}
                     sessions={sessions}
                     features={choices}
+                    projectName={(id) => projectNames.get(id) ?? null}
                     onDone={() => setSelected(null)}
                   />
                 ) : null
