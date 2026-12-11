@@ -30,6 +30,14 @@ export async function updateFeature(id: string, edits: FeatureEdits) {
   );
 }
 
+/**
+ * Sets the repo folder name `teseo start` and session linking match for a
+ * project, for when the project name and the folder differ (e.g. "Test" in `orfeo`).
+ */
+export async function setProjectRepoName(projectId: string, repoName: string) {
+  await db.execute(`UPDATE projects SET repo_name = ? WHERE id = ?`, [repoName.trim() || null, projectId]);
+}
+
 /** Any stage to any other, from the course. Testing starts the timer; Done can carry a PR or commit. */
 export async function moveTo(id: string, from: Stage, to: Stage, doneRef?: string) {
   if (from === to) return;

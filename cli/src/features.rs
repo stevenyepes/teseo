@@ -46,6 +46,8 @@ pub struct TestingSession {
 pub trait Store {
     /// Projects (not archived) whose `repo_name` is the repo folder name.
     fn projects_for_repo(&mut self, repo_name: &str) -> Result<Vec<Project>>;
+    /// All projects that are not archived, for error messages.
+    fn projects(&mut self) -> Result<Vec<Project>>;
     /// Features of these projects, most recently moved first.
     fn features(&mut self, project_ids: &[String]) -> Result<Vec<Feature>>;
     fn update_feature(&mut self, id: &str, changes: &Value) -> Result<()>;
@@ -103,15 +105,31 @@ fn open_features(store: &mut impl Store, place: &Place) -> Result<Vec<Feature>> 
     let folder = place.folder();
     let projects = store.projects_for_repo(folder)?;
     if projects.is_empty() {
-        bail!(
-            "no Teseo project has the repo name {folder:?}; the app sets it from the project name, \
-             so create or rename a project to match this folder"
-        );
+        let others = store.projects().unwrap_or_default();
+        bail!("{}", no_project_message(folder, &others));
     }
     let ids: Vec<String> = projects.into_iter().map(|p| p.id).collect();
     let mut features = store.features(&ids)?;
     features.retain(|f| f.stage != "done");
     Ok(features)
+}
+
+/// Explains that no project matches this folder, listing the repo names that
+/// would, and how to fix it in the app.
+fn no_project_message(folder: &str, projects: &[Project]) -> String {
+    let mut out = format!("no Teseo project has the repo name {folder:?} (this folder's name).");
+    if !projects.is_empty() {
+        out.push_str("\nProjects and the repo folder each one expects:");
+        for p in projects {
+            let repo = p.repo_name.as_deref().unwrap_or("-");
+            out.push_str(&format!("\n  {}  ({repo})", p.name));
+        }
+    }
+    out.push_str(&format!(
+        "\nIn the app, open a feature of the project you want and set its repo folder to {folder:?}, \
+         or create a project named after this folder."
+    ));
+    out
 }
 
 /// Lists the features `teseo start` can pick in this repo, most recently moved first.
@@ -429,6 +447,10 @@ mod tests {
                 .collect())
         }
 
+        fn projects(&mut self) -> Result<Vec<Project>> {
+            Ok(self.projects.clone())
+        }
+
         fn features(&mut self, project_ids: &[String]) -> Result<Vec<Feature>> {
             Ok(self
                 .features
@@ -640,7 +662,10 @@ mod tests {
             NOW,
         )
         .unwrap_err();
-        assert!(err.to_string().contains("\"unknown\""), "{err}");
+        let message = err.to_string();
+        assert!(message.contains("\"unknown\""), "{message}");
+        // Names the repo folder each project expects, so a mismatch is easy to fix.
+        assert!(message.contains("(teseo)"), "{message}");
     }
 
     #[test]

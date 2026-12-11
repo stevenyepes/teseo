@@ -13,6 +13,9 @@ const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
   chevron_right: 'chevron.right',
   undo: 'arrow.uturn.backward',
   close: 'xmark',
+  link: 'link',
+  content_copy: 'doc.on.doc',
+  check: 'checkmark',
 };
 
 type Props = { name: AndroidSymbol; color: string; size?: number };
