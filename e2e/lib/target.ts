@@ -26,6 +26,8 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** Prefix on every row the tests write, so cleanup only ever deletes test rows. */
 export const TEST_PREFIX = 'E2E';
 export const SESSION_PREFIX = 'e2e-';
+/** GitHub owner in the remotes of test repos, so cleanup finds projects that sync created. */
+export const AUTO_REPO_OWNER = 'teseo-e2e';
 
 function required(name: string): string {
   const value = process.env[name];
