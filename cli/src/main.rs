@@ -50,6 +50,8 @@ enum Command {
 enum HookTool {
     /// Claude Code hook: reads the hook JSON from stdin.
     ClaudeCode,
+    /// Codex hook (CLI and app): reads the hook JSON from stdin.
+    Codex,
 }
 
 fn main() {
@@ -66,13 +68,15 @@ fn main() {
 
 fn run(command: Command) -> Result<()> {
     match command {
-        Command::Hook {
-            tool: HookTool::ClaudeCode,
-        } => {
+        Command::Hook { tool } => {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input)?;
             let json: serde_json::Value = serde_json::from_str(&input)?;
-            let Some(event) = event::from_claude_code_hook(&json, &event::SystemContext) else {
+            let event = match tool {
+                HookTool::ClaudeCode => event::from_claude_code_hook(&json, &event::SystemContext),
+                HookTool::Codex => event::from_codex_hook(&json, &event::SystemContext),
+            };
+            let Some(event) = event else {
                 return Ok(());
             };
             let paths = queue::Paths::from_env()?;
