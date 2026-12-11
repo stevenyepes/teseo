@@ -47,14 +47,14 @@ const loose = session('s2', 'main', [
   ['10:00', 'prompt_submitted'],
   ['10:20', 'agent_stopped'],
   ['10:21', 'session_end'],
-]);
+]).map((e) => ({ ...e, machine: 'STVCloudCachy' }));
 
 describe('dayView', () => {
   it('lists the sessions of the day with where they ran and their link', () => {
     const view = dayView(DAY, inputs({ events: [...linked, ...loose] }), OPTIONS);
     expect(view.sessions).toEqual([
-      { sessionId: 's1', start: ms('09:00'), end: ms('09:35'), repoPath: REPO, branch: 'feat/one', featureId: 'f1', projectId: 'p' },
-      { sessionId: 's2', start: ms('10:00'), end: ms('10:21'), repoPath: REPO, branch: 'main', featureId: null, projectId: null },
+      { sessionId: 's1', start: ms('09:00'), end: ms('09:35'), repoPath: REPO, branch: 'feat/one', machine: null, machineId: null, featureId: 'f1', projectId: 'p' },
+      { sessionId: 's2', start: ms('10:00'), end: ms('10:21'), repoPath: REPO, branch: 'main', machine: 'STVCloudCachy', machineId: null, featureId: null, projectId: null },
     ]);
   });
 

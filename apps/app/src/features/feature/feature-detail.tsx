@@ -1,6 +1,6 @@
 import { useQuery } from '@powersync/react';
-import { router, useFocusEffect } from 'expo-router';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Linking,
   Platform,
@@ -8,8 +8,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  type TextStyle,
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -27,6 +25,8 @@ import { Icon } from '@/features/shell/icon';
 import { divider, List, MainButton, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { radius, spacing, stateLine, type, useColors } from '@/theme';
 
+import { Field } from './field';
+import { BranchesSection, MergeSection, NameMeCard } from './auto-link';
 import { type FeatureEdits, markSeen, moveTo, setProjectRepoName, updateFeature } from './actions';
 import { type LinkHint, linkHint } from './link-hint';
 import { FEATURE_AGENTS_SQL, FEATURE_SQL, type FeatureDetailRow } from './queries';
@@ -47,6 +47,8 @@ export function FeatureDetail({ id }: Props) {
   const now = useNow();
   const { data, isLoading } = useQuery<FeatureDetailRow>(FEATURE_SQL, [id]);
   const feature = data[0];
+  // The board's "Name me" pill opens the feature with ?rename=1 to focus the name field.
+  const { rename } = useLocalSearchParams<{ rename?: string }>();
 
   // Opening the feature clears its "Needs you" highlight (DESIGN.md rule 4).
   useFocusEffect(
@@ -94,8 +96,13 @@ export function FeatureDetail({ id }: Props) {
       contentContainerStyle={{ paddingBottom: spacing.xxl + insets.bottom }}>
       <HeaderBand title={feature.title ?? 'Untitled'} subtitle={subtitle} leading={leading} />
       <View style={styles.container}>
+        {feature.title_generated ? (
+          <NameMeCard key={`name-${feature.id}`} feature={feature} autoFocus={rename === '1'} />
+        ) : null}
         <StageSection feature={feature} now={now} />
         <TotalsSection feature={feature} now={now} />
+        <BranchesSection feature={feature} />
+        <MergeSection key={`merge-${feature.id}`} feature={feature} now={now} />
         {/* Remount on another feature so the draft never leaks between them. */}
         <DetailsSection key={feature.id} feature={feature} />
       </View>
@@ -410,47 +417,6 @@ function DetailsSection({ feature }: { feature: FeatureDetailRow }) {
   );
 }
 
-type FieldProps = {
-  label: string;
-  value: string;
-  onChange: (text: string) => void;
-  placeholder: string;
-  multiline?: boolean;
-  autoFocus?: boolean;
-  onSubmit?: () => void;
-  trailing?: ReactNode;
-};
-
-function Field({ label, value, onChange, placeholder, multiline, autoFocus, onSubmit, trailing }: FieldProps) {
-  const colors = useColors();
-  const [focused, setFocused] = useState(false);
-  return (
-    <View style={styles.field}>
-      <Text style={[type.caption, { color: focused ? colors.ink : colors.ink2 }]}>{label}</Text>
-      <View
-        style={[styles.inputRow, { borderColor: focused ? colors.ink2 : colors.line }]}>
-        <TextInput
-          style={[type.body, styles.input, { color: colors.ink }]}
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={colors.ink3}
-          accessibilityLabel={label}
-          multiline={multiline}
-          autoFocus={autoFocus}
-          autoCapitalize={label === 'Title' || label === 'Why' ? 'sentences' : 'none'}
-          autoCorrect={label === 'Title' || label === 'Why'}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onSubmitEditing={onSubmit}
-          submitBehavior={multiline ? 'newline' : 'blurAndSubmit'}
-        />
-        {trailing}
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   container: {
     padding: spacing.md,
@@ -471,7 +437,6 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.smd },
   swatchBox: { width: SWATCH, alignItems: 'flex-start', justifyContent: 'center' },
   value: { fontSize: type.title.fontSize, lineHeight: type.title.lineHeight },
-  field: { gap: spacing.xs },
   hint: { gap: spacing.sm },
   hintHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   hintRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
@@ -489,19 +454,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' }),
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.smd,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    // The row border shows focus on the web; RN types do not list outlineStyle 'none'.
-    ...Platform.select({ web: { outlineStyle: 'none' } as unknown as TextStyle }),
   },
 });

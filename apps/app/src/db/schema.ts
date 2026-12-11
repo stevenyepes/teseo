@@ -102,7 +102,7 @@ const agent_events = new Table(
     /** The machine's stable id (machines.id); null for events older than V2.7. */
     machine_id: column.text,
   },
-  { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
+  { indexes: { occurred: ['occurred_at'], session: ['session_id'], repo_branch: ['repo_key', 'branch'] } },
 );
 
 /** Machines the CLI runs on: a stable id and a name Steven picked (`teseo machine <name>`). */
