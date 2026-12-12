@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { repoRoot, SESSION_PREFIX, type Target, TEST_PREFIX } from './target';
+import { AUTO_REPO_OWNER, repoRoot, SESSION_PREFIX, type Target, TEST_PREFIX } from './target';
 
 export type TestUser = { email: string; password: string; id: string };
 export type TestUsers = { a: TestUser; b?: TestUser };
@@ -77,6 +77,11 @@ export async function cleanup(target: Target, user: TestUser) {
   const supabase = await signedIn(target, user);
   const projects = await supabase.from('projects').delete().like('name', `${TEST_PREFIX} %`);
   if (projects.error) throw new Error(`cleaning projects: ${projects.error.message}`);
+  // Projects `teseo sync` created from test repos (named after the repo, not prefixed).
+  const auto = await supabase.from('projects').delete().like('repo_key', `github.com/${AUTO_REPO_OWNER}/%`);
+  if (auto.error) throw new Error(`cleaning auto-created projects: ${auto.error.message}`);
+  const machines = await supabase.from('machines').delete().like('name', `${TEST_PREFIX} %`);
+  if (machines.error) throw new Error(`cleaning machines: ${machines.error.message}`);
   const events = await supabase
     .from('agent_events')
     .delete()

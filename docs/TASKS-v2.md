@@ -4,7 +4,7 @@ Plan for Teseo v2, starting with phase 1 (automatic linking). Product truth: [v2
 
 ## Status
 
-Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2: V2.4 and V2.5 in parallel; V2.7 follows V2.4.
+Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 (this E2E check and docs) closes phase 1.
 
 ## Phase 1 contract
 
@@ -79,14 +79,14 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 - **Acceptance:** rule order: override, `teseo start` link, `feature_branches` match on (project, branch), slug match (v1 rule 2); sessions on unassigned branches link to their project with no feature; new `projectLinks` (session to project id or null) using `repo_key`, falling back to `repo_path`/`repo_name` for v1 rows; subagent events count toward their parent session; a session that changes branch is split at the change; existing tests still pass.
 - **Depends on:** none to build (types from the contract). **Scope:** `app`. **Size:** M.
 
-### [ ] V2.4 `teseo sync` creates projects, features and branch links
+### [x] V2.4 `teseo sync` creates projects, features and branch links
 
 - **Goal:** a new repo and branch show up on the board with no clicks.
 - **Context:** `cli/src/sync.rs`, `cli/src/rest.rs`, contract sections Deterministic ids, Branches, Titles; spec rules 3, 6, 7, 8.
 - **Acceptance:** before uploading a batch, sync upserts missing projects and, for branches not unassigned, a feature-branch link: to an existing link, else to an Idea or Discovery feature whose slug matches the branch (moved to Orchestrating with a `feature_stage_changes` row), else to a new Orchestrating feature with a generated title; events of hidden projects are dropped; reruns create nothing new; tested against the local Supabase stack.
 - **Depends on:** V2.1, V2.2. **Scope:** `cli`. **Size:** M.
 
-### [ ] V2.5 App: auto-created projects and features
+### [x] V2.5 App: auto-created projects and features
 
 - **Goal:** Steven can see and fix what was created for him.
 - **Context:** approved UX: [Teseo v2 UX mockups](https://claude.ai/artifact/1ovWGJfp3LdykT3GTDBMny) (Board "Name me" card, Feature detail branches list).
@@ -94,13 +94,13 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 - **Depends on:** V2.1, V2.3. **Scope:** `app`. **Size:** M.
 - **Built (PR for V2.5):** the board's dashed "Name me" card (and "Auto · <branch>" line) for auto-created features; rename from a Name me card on Feature detail (any title edit clears `title_generated`); "Fix the link" merges two features, the one still named after its branch folding into the named one; Feature detail lists branches with their worktrees and machines; Today names Unassigned stretches "Unassigned in <project>" and shows each agent session's project and machine. Machines read through `machineLabel` (`features/derived/machine.ts`): the `machines` name for the event's `machine_id` (V2.7), else the short hostname. The board's agent status also matches `feature_branches` by repo key. Synthetic dev data adds one auto-created feature per day. Left for later: hiding a project and marking auto-created projects in the picker.
 
-### [ ] V2.6 End-to-end check and docs
+### [x] V2.6 End-to-end check and docs
 
 - **Goal:** prove the whole path and document it.
 - **Acceptance:** an E2E test feeds hook input from a new repo and branch through the CLI, syncs, and sees a linked feature on the board; `README.md`, `docs/TASKS-v2.md` and the CLI help updated.
 - **Depends on:** V2.4, V2.5. **Scope:** `e2e`. **Size:** S.
 
-### [ ] V2.7 Machines
+### [x] V2.7 Machines
 
 - **Goal:** every agent run says which machine it ran on, by a name Steven chose.
 - **Context:** spec "Domain model", Machine. Hooks already send the hostname as `agent_events.machine`, but a Mac's hostname changes with the network.
@@ -118,5 +118,7 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 starts uploading new columns.
 
 ## Later phases
+
+Phase 1 follow-ups: hide a project from the app, and mark auto-created projects in the project picker.
 
 Phases 2 (agents and outcomes), 3 (pull requests), 4 (tokens), 5 (epics and tasks, with the active-epic rule) and 6 (connect the dots) get their task lists here before work starts. See the spec for scope.

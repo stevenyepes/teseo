@@ -53,6 +53,11 @@ enum Command {
     /// Print where queued events are stored.
     QueuePath,
     /// Upload queued events to Teseo. Hooks also run this in the background.
+    ///
+    /// Before uploading, it creates a project for each new repo (keyed by its origin remote)
+    /// and a feature for each new branch, so agent work shows on the board with no setup.
+    /// Default branches (main, master, develop, release/*) and folders outside git stay
+    /// unassigned. Ignored repos (`teseo ignore`) are skipped.
     Sync,
     /// Link this repo and branch to a feature (fuzzy title or slug), moving it from Idea to Discovery.
     /// Without a feature, lists the open features of this repo's project.
