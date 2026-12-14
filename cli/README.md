@@ -85,15 +85,22 @@ The sections below show what it writes.
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "TaskCreated": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "TaskCompleted": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "CwdChanged": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }]
   }
 }
 ```
 
-`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going.
+`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going. A tool call whose command runs `git commit`, `git push` or `gh pr create` becomes a `git_commit`, `git_push` or `pr_created` marker instead, never throttled; the command itself is only matched, never stored.
+
+`TaskCreated` and `TaskCompleted` store the task's subject (one line, at most 120 characters) as the event's `label`: the only text an agent wrote that Teseo keeps. Teseo never hooks `WorktreeCreate` (a hook there replaces git's own worktree creation) or Claude Code's `PermissionRequest` (`Notification` already covers permission prompts).
 
 ## Codex hooks
 
@@ -121,8 +128,13 @@ Codex has no `Notification` hook, so the event kinds map like this:
 | --- | --- | --- |
 | `session_start` | `SessionStart` | `SessionStart` |
 | `prompt_submitted` | `UserPromptSubmit` | `UserPromptSubmit` (prompts sent to subagents are skipped) |
-| `needs_input` | `Notification` | `PermissionRequest` (Codex is about to ask you to approve something) |
-| `agent_stopped` | `Stop` | `Stop`, and `Interrupt` when you stop a turn yourself (Codex sends no `Stop` then) |
+| `needs_input` | `Notification` (`detail` = notification type) | `PermissionRequest` (Codex is about to ask you to approve something; `detail` = `permission`) |
+| `agent_stopped` | `Stop` (`in_flight` = background tasks still running) | `Stop` |
+| `agent_failed` | `StopFailure` (`detail` = error type, such as `rate_limit`) | |
+| `agent_interrupted` | `Interrupt` (`detail` = `user`, `session` or `system`) | `Interrupt`, when you stop a turn yourself (Codex sends no `Stop` then; before V2.9 this was `agent_stopped`) |
+| `task_created`, `task_completed` | `TaskCreated`, `TaskCompleted` (`detail` = task id, `label` = subject) | |
+| `cwd_changed` | `CwdChanged` (repo and branch of the new directory) | |
+| `git_commit`, `git_push`, `pr_created` | `PostToolUse` running that command | `PostToolUse` running that command |
 | `session_end` | `SessionEnd` | `SessionEnd` (also after 30 idle minutes) |
 | `subagent_started` | `SubagentStart` | `SubagentStart` |
 | `subagent_stopped` | `SubagentStop` | `SubagentStop` |
@@ -134,9 +146,19 @@ Codex's `needs_input` is narrower than Claude Code's: it only fires for approval
 
 ## Sync
 
-After a `Stop` or `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
+After a turn ends (`Stop`, `StopFailure`, `Interrupt`) or a `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
 
 - The hook only appends to `events.jsonl`. A sync moves those lines into `events.outbox.jsonl`, uploads them through PostgREST in batches of 500, and removes each batch only after Supabase acknowledges it.
 - Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
 - Offline or signed out, events stay queued and the hook still exits 0. The next sync uploads them.
 - Only one sync runs at a time (`events.sync.lock`). The last background sync's output is in `events.sync.log`, next to the queue.
+
+## Pull requests
+
+After uploading events, `teseo sync` also follows the pull requests of your GitHub projects, at most every 5 minutes (`events.prs.stamp`).
+
+- **Token:** `gh auth token` when the GitHub CLI is signed in. Otherwise run `teseo login --github` once and paste a token: a fine-grained one with read-only **Pull requests** and **Actions** access to your repos, or a classic one with `repo`. It is checked with GitHub and kept in the private config file. Without a token, sync skips pull requests quietly.
+- **Which PRs:** those updated in the last 14 days that are on a branch with a feature, or open and opened by you (such as one a cloud agent opened without running any hook). Other people's PRs, like dependency bots, are left out.
+- **What it stores:** a `pull_requests` row (state, draft, branches, title, author, times) and `pr_events` from the PR timeline: opened, draft and ready, review requested, reviews (approved, changes requested, commented), merged, closed, reopened, and checks passed or failed on the head commit (check runs, or GitHub Actions runs for tokens that can't read checks; a head with no checks counts as passed 10 minutes after the push). Comment and review text are never read or stored.
+- **Features:** a PR on a branch with no feature gets one, by the same rules as agent work. A feature still named after its branch takes the PR's title, without a `feat(scope):` prefix.
+- GitHub errors never fail a sync: the repo is skipped and named in the output, and the next sync tries again.

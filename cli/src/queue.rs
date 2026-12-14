@@ -31,6 +31,8 @@ pub struct Paths {
     pub sync_log: PathBuf,
     /// One stamp file per session: when its last `agent_active` event was recorded.
     pub activity_dir: PathBuf,
+    /// Its modification time is when `teseo sync` last polled GitHub for pull requests.
+    pub pr_poll_stamp: PathBuf,
 }
 
 impl Paths {
@@ -58,6 +60,7 @@ impl Paths {
             sync_stamp: sibling("sync.stamp"),
             sync_log: sibling("sync.log"),
             activity_dir: sibling("activity"),
+            pr_poll_stamp: sibling("prs.stamp"),
             queue,
         }
     }
@@ -138,6 +141,15 @@ pub fn claim_slot(stamp: &Path, now: SystemTime, interval: Duration) -> Result<b
     let file = File::create(stamp).with_context(|| format!("writing {}", stamp.display()))?;
     file.set_modified(now)?;
     Ok(true)
+}
+
+/// Whether `interval` has passed since the stamp file was last claimed, without claiming it.
+pub fn slot_free(stamp: &Path, now: SystemTime, interval: Duration) -> bool {
+    fs::metadata(stamp)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|modified| now.duration_since(modified).ok())
+        .is_none_or(|age| age >= interval)
 }
 
 /// Whether to record an `agent_active` event for this session now.
@@ -265,6 +277,8 @@ pub(crate) mod tests {
             agent_type: None,
             model: None,
             detail: None,
+            label: None,
+            in_flight: None,
             occurred_at: format!("2026-12-10T21:00:{:02}Z", n % 60),
         }
     }

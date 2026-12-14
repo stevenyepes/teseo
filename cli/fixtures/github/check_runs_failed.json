@@ -1,0 +1,29 @@
+{
+ "total_count": 3,
+ "check_runs": [
+  {
+   "id": 1,
+   "name": "cli",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-13T11:01:00Z",
+   "completed_at": "2026-12-13T11:03:00Z"
+  },
+  {
+   "id": 2,
+   "name": "app",
+   "status": "completed",
+   "conclusion": "failure",
+   "started_at": "2026-12-13T11:01:00Z",
+   "completed_at": "2026-12-13T11:06:00Z"
+  },
+  {
+   "id": 3,
+   "name": "e2e",
+   "status": "in_progress",
+   "conclusion": null,
+   "started_at": "2026-12-13T11:01:00Z",
+   "completed_at": null
+  }
+ ]
+}

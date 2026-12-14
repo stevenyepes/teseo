@@ -26,6 +26,10 @@ pub struct Config {
     /// Unix seconds when `access_token` expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<i64>,
+    /// A read-only GitHub token from `teseo login --github`, used to poll pull requests
+    /// when the GitHub CLI (`gh auth token`) has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_token: Option<String>,
 }
 
 /// Refresh this many seconds before the access token expires.
@@ -143,6 +147,7 @@ mod tests {
             refresh_token: "refresh-1".into(),
             access_token: Some("access-1".into()),
             expires_at: Some(1_000_000),
+            github_token: None,
         }
     }
 

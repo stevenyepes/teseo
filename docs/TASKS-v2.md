@@ -268,12 +268,13 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** one additive migration; new tables with RLS, grants, publication; `sync-config.yaml` and `apps/app/src/db/schema.ts` updated; local stack resets cleanly and `npm run test:e2e` passes.
 - **Depends on:** none. **Scope:** `db`. **Size:** S.
 
-### [ ] V2.9 CLI: outcome hooks and git markers
+### [x] V2.9 CLI: outcome hooks and git markers
 
 - **Goal:** every way an agent turn ends, and the agent's own tasks, reach Teseo.
 - **Context:** contract "Hook mapping"; `cli/src/event.rs`, `cli/src/install.rs`.
 - **Acceptance:** kinds, detail codes, `label` and `in_flight` as in the hook mapping; `teseo install-hooks` registers `StopFailure`, `Interrupt`, `TaskCreated`, `TaskCompleted`, `CwdChanged` for Claude Code and `Interrupt` for Codex (diff and confirm as today); PostToolUse matches `git commit`, `git push`, `gh pr create` in the command and stores only the kind; labels are single-line, trimmed to 120 chars, and only from `task_subject`; uploads send `label` and `in_flight`; hooks exit 0 on anything unexpected; unit tests with real payload fixtures for each new hook.
 - **Depends on:** V2.8 merged and promoted before the new CLI is installed. **Scope:** `cli`. **Size:** M.
+- **Built (PR for V2.9):** the hook mapping above, with `teseo hook` now able to queue several events for one call (a command that commits and pushes queues both markers). Codex `PermissionRequest` gets the literal `detail` `permission`; Codex `Interrupt` sends no `source` in 0.176, so its `detail` stays null. `CwdChanged` takes its workspace from `new_cwd`. `StopFailure` and `Interrupt` also start the background sync. Claude Code fixtures in `cli/fixtures/claude-code/`: `StopFailure` is a real capture, the others follow the Agent SDK's hook input types field for field (no signed-in Claude Code was available to capture them); replace them with real captures when convenient.
 
 ### [x] V2.10 Engine: agent runs, live state, outcomes and Waiting on you
 
@@ -291,7 +292,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 
 ## Phase 3: Pull requests
 
-### [ ] V2.12 CLI: GitHub PR poller in `teseo sync`
+### [x] V2.12 CLI: GitHub PR poller in `teseo sync`
 
 - **Goal:** PRs for Steven's branches, including ones cloud agents opened, reach Teseo with their history.
 - **Context:** contract "Pull requests"; `cli/src/sync.rs`, `cli/src/link.rs`, `cli/src/rest.rs`.
@@ -311,6 +312,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Context:** mockups: Board PR badges and Waiting on you, Feature detail "Pull requests".
 - **Acceptance:** board cards show a PR badge (draft, review, changes, approved, merged); Feature detail lists PRs with their state path, review wait, "Open on GitHub" and "Start reviewing" / "Stop reviewing" (a `review_sessions` row); PR items in Waiting on you; when a PR merges and the feature isn't Done, the feature offers "Mark done" with one tap (it stays put if Steven is testing); Today shows Reviewing stretches; Week shows PRs opened, merged and median review wait; screenshots in the PR.
 - **Depends on:** V2.11, V2.13. **Scope:** `app`. **Size:** M.
+- **Built (PR for V2.12):** `cli/src/prs.rs` and `cli/src/github.rs`, run at the end of `teseo sync` (which now also runs with an empty queue when a poll is due). Choices beyond the contract: a PR is kept when its head branch has a feature (instead of "had events in the last 14 days", which the CLI can't see without reading every event) or it is open and authored by the token's user, so bot PRs don't create features; open PRs re-read their timeline and checks on every poll, because a check run finishing doesn't change `updated_at`; checks fall back to GitHub Actions runs when the token can't read check runs (fine-grained tokens); the `closed` event of a merge is dropped; renamed features drop a conventional commit prefix from the PR title. Checked against `stevenyepes/teseo` with `gh api` (`cargo test real_repo -- --ignored`).
 
 ## Phase 4: Tokens
 
