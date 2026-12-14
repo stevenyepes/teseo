@@ -1,0 +1,37 @@
+{
+ "total_count": 4,
+ "check_runs": [
+  {
+   "id": 150279050268,
+   "name": "cli",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-11T20:11:55Z",
+   "completed_at": "2026-12-11T20:12:19Z"
+  },
+  {
+   "id": 150279037743,
+   "name": "commitlint",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-11T20:11:55Z",
+   "completed_at": "2026-12-11T20:12:31Z"
+  },
+  {
+   "id": 150278949989,
+   "name": "app",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-11T20:11:55Z",
+   "completed_at": "2026-12-11T20:14:00Z"
+  },
+  {
+   "id": 150278946126,
+   "name": "e2e",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-11T20:25:50Z",
+   "completed_at": "2026-12-11T20:30:13Z"
+  }
+ ]
+}

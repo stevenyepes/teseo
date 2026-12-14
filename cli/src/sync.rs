@@ -101,6 +101,9 @@ pub struct Report {
     /// Events of hidden projects, dropped before upload.
     pub dropped_hidden: usize,
     pub linked: Linked,
+    pub pull_requests: crate::prs::PollReport,
+    /// Why the PR poll failed as a whole, if it did; it never fails the sync.
+    pub pull_request_error: Option<String>,
 }
 
 /// Moves the queue into the outbox, then uploads the outbox batch by batch,
@@ -156,41 +159,70 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     // Move hook events out of the queue even when we can't upload, so the
     // queue the hooks lock stays small.
     queue::move_to_outbox(paths)?;
-    if queue::read_outbox(paths)?.events.is_empty() {
-        return Ok(Some(Report::default()));
-    }
+    let has_events = !queue::read_outbox(paths)?.events.is_empty();
 
     let config_path = config::config_path()?;
     let Some(mut config) = config::load(&config_path)? else {
+        if !has_events {
+            return Ok(Some(Report::default()));
+        }
         bail!(
             "not signed in, so {} events stay queued; run `teseo login`",
             queue::pending(paths)?
         );
     };
+    // Nothing to upload and no PR poll due: no need to touch the network.
+    let poll_due = queue::slot_free(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL);
+    if !has_events && !poll_due {
+        return Ok(Some(Report::default()));
+    }
     let token = auth::access_token(&config_path, &mut config)
         .with_context(|| format!("{} events stay queued", queue::pending(paths).unwrap_or(0)))?;
 
-    // Create missing projects, features and branch links first, so the board has them
-    // by the time the events arrive. A failure here never blocks the upload: the
-    // engine links events at read time, and the next sync tries again.
     let mut store = Rest::new(&config, token.clone());
-    if let Err(err) = register_machine(&store) {
-        eprintln!("teseo: machine not registered: {err:#}");
-    }
-    let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
-        Ok(result) => result,
-        Err(err) => {
-            eprintln!("teseo: linking skipped: {err:#}");
-            (Linked::default(), 0)
+    let mut report = Report::default();
+    if has_events {
+        // Create missing projects, features and branch links first, so the board has them
+        // by the time the events arrive. A failure here never blocks the upload: the
+        // engine links events at read time, and the next sync tries again.
+        if let Err(err) = register_machine(&store) {
+            eprintln!("teseo: machine not registered: {err:#}");
         }
-    };
+        let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
+            Ok(result) => result,
+            Err(err) => {
+                eprintln!("teseo: linking skipped: {err:#}");
+                (Linked::default(), 0)
+            }
+        };
 
-    let mut uploader = PostgrestUploader::new(&config, token);
-    let mut report = upload_outbox(paths, &mut uploader)?;
-    report.linked = linked;
-    report.dropped_hidden = dropped_hidden;
+        let mut uploader = PostgrestUploader::new(&config, token);
+        report = upload_outbox(paths, &mut uploader)?;
+        report.linked = linked;
+        report.dropped_hidden = dropped_hidden;
+    }
+
+    // Pull requests, after the events: at most every 5 minutes, quietly skipped without a
+    // GitHub token, and never a reason for the sync to fail.
+    if let Some(github_token) = crate::github::token(&config)
+        && queue::claim_slot(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL)?
+    {
+        let mut github = crate::github::Api::new(github_token);
+        match crate::prs::poll(
+            &mut store,
+            &mut github,
+            &config.user_id,
+            time::OffsetDateTime::now_utc(),
+        ) {
+            Ok(polled) => report.pull_requests = polled,
+            Err(err) => report.pull_request_error = Some(format!("{err:#}")),
+        }
+    }
     Ok(Some(report))
 }
+
+/// GitHub is polled for pull requests at most this often.
+pub const PR_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Sends this machine's row now, when signed in (after `teseo machine <name>`).
 pub fn register_machine_now() -> Result<()> {

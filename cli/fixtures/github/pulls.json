@@ -1,0 +1,117 @@
+[
+ {
+  "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/39",
+  "html_url": "https://github.com/stevenyepes/teseo/pull/39",
+  "number": 39,
+  "state": "open",
+  "title": "feat(cli): record how agent turns end, agent tasks and git markers (V2.9)",
+  "user": {
+   "login": "stevenyepes",
+   "type": "User"
+  },
+  "created_at": "2026-12-14T14:38:49Z",
+  "updated_at": "2026-12-14T14:40:10Z",
+  "closed_at": null,
+  "merged_at": null,
+  "draft": true,
+  "head": {
+   "ref": "claude/v2-9-outcome-hooks-1797258663",
+   "sha": "27754055fd32f1b010b077681abe0a4aa85b70df"
+  },
+  "base": {
+   "ref": "main"
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/37",
+  "html_url": "https://github.com/stevenyepes/teseo/pull/37",
+  "number": 37,
+  "state": "closed",
+  "title": "feat(db): plan v2 phases 2 to 4 and add their schema",
+  "user": {
+   "login": "stevenyepes",
+   "type": "User"
+  },
+  "created_at": "2026-12-14T14:30:21Z",
+  "updated_at": "2026-12-14T14:39:36Z",
+  "closed_at": "2026-12-14T14:39:36Z",
+  "merged_at": "2026-12-14T14:39:36Z",
+  "draft": false,
+  "head": {
+   "ref": "claude/v2-8-plan-schema-1797258604",
+   "sha": "60c2bc291a7ec25f40c588c431b8efc856c35313"
+  },
+  "base": {
+   "ref": "main"
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/38",
+  "html_url": "https://github.com/stevenyepes/teseo/pull/38",
+  "number": 38,
+  "state": "open",
+  "title": "feat(app): derive agent runs, live state, outcomes and Waiting on you",
+  "user": {
+   "login": "stevenyepes",
+   "type": "User"
+  },
+  "created_at": "2026-12-14T14:37:31Z",
+  "updated_at": "2026-12-14T14:37:36Z",
+  "closed_at": null,
+  "merged_at": null,
+  "draft": true,
+  "head": {
+   "ref": "claude/v2-10-agent-runs-1797258666",
+   "sha": "eaeb02d8bbef2390e8913fde181e5c623889784c"
+  },
+  "base": {
+   "ref": "claude/v2-8-plan-schema-1797258604"
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/36",
+  "html_url": "https://github.com/stevenyepes/teseo/pull/36",
+  "number": 36,
+  "state": "closed",
+  "title": "test(e2e): check automatic linking end to end and document phase 1",
+  "user": {
+   "login": "stevenyepes",
+   "type": "User"
+  },
+  "created_at": "2026-12-11T20:11:49Z",
+  "updated_at": "2026-12-12T00:29:49Z",
+  "closed_at": "2026-12-12T00:29:49Z",
+  "merged_at": "2026-12-12T00:29:49Z",
+  "draft": false,
+  "head": {
+   "ref": "claude/v2-6-e2e-docs-1797019668",
+   "sha": "01e59f711009c8c18f4061461a0dd69009faec17"
+  },
+  "base": {
+   "ref": "main"
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/35",
+  "html_url": "https://github.com/stevenyepes/teseo/pull/35",
+  "number": 35,
+  "state": "closed",
+  "title": "fix(db): grant PowerSync's role select on new tables",
+  "user": {
+   "login": "stevenyepes",
+   "type": "User"
+  },
+  "created_at": "2026-12-11T20:02:28Z",
+  "updated_at": "2026-12-11T20:08:30Z",
+  "closed_at": "2026-12-11T20:08:30Z",
+  "merged_at": "2026-12-11T20:08:30Z",
+  "draft": false,
+  "head": {
+   "ref": "claude/v2-fix-powersync-grants-1797019294",
+   "sha": "62254f825aa3562dcef531d5296959938ca9a77f"
+  },
+  "base": {
+   "ref": "main"
+  }
+ }
+]

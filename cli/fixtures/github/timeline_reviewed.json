@@ -1,0 +1,102 @@
+[
+ {
+  "event": "committed",
+  "sha": "aaa1",
+  "committer": {
+   "date": "2026-12-13T09:00:00Z"
+  }
+ },
+ {
+  "event": "convert_to_draft",
+  "created_at": "2026-12-13T09:05:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  }
+ },
+ {
+  "event": "ready_for_review",
+  "created_at": "2026-12-13T09:30:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  }
+ },
+ {
+  "event": "review_requested",
+  "created_at": "2026-12-13T09:31:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  },
+  "requested_reviewer": {
+   "login": "copilot-pull-request-reviewer[bot]"
+  }
+ },
+ {
+  "event": "commented",
+  "created_at": "2026-12-13T09:40:00Z",
+  "actor": {
+   "login": "someone"
+  },
+  "body": "secret comment text"
+ },
+ {
+  "event": "reviewed",
+  "submitted_at": "2026-12-13T10:00:00Z",
+  "state": "changes_requested",
+  "user": {
+   "login": "reviewer"
+  },
+  "body": "secret review text"
+ },
+ {
+  "event": "committed",
+  "sha": "aaa2",
+  "committer": {
+   "date": "2026-12-13T11:00:00Z"
+  }
+ },
+ {
+  "event": "reviewed",
+  "submitted_at": "2026-12-13T11:30:00Z",
+  "state": "commented",
+  "user": {
+   "login": "reviewer"
+  }
+ },
+ {
+  "event": "reviewed",
+  "submitted_at": "2026-12-13T12:00:00Z",
+  "state": "approved",
+  "user": {
+   "login": "reviewer"
+  }
+ },
+ {
+  "event": "reviewed",
+  "submitted_at": "2026-12-13T12:05:00Z",
+  "state": "dismissed",
+  "user": {
+   "login": "reviewer"
+  }
+ },
+ {
+  "event": "closed",
+  "created_at": "2026-12-13T13:00:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  }
+ },
+ {
+  "event": "reopened",
+  "created_at": "2026-12-13T13:10:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  }
+ },
+ {
+  "event": "labeled",
+  "created_at": "2026-12-13T13:11:00Z",
+  "actor": {
+   "login": "stevenyepes"
+  }
+ }
+]

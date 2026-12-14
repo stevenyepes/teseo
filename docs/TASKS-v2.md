@@ -288,7 +288,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 
 ## Phase 3: Pull requests
 
-### [ ] V2.12 CLI: GitHub PR poller in `teseo sync`
+### [x] V2.12 CLI: GitHub PR poller in `teseo sync`
 
 - **Goal:** PRs for Steven's branches, including ones cloud agents opened, reach Teseo with their history.
 - **Context:** contract "Pull requests"; `cli/src/sync.rs`, `cli/src/link.rs`, `cli/src/rest.rs`.
@@ -308,6 +308,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Context:** mockups: Board PR badges and Waiting on you, Feature detail "Pull requests".
 - **Acceptance:** board cards show a PR badge (draft, review, changes, approved, merged); Feature detail lists PRs with their state path, review wait, "Open on GitHub" and "Start reviewing" / "Stop reviewing" (a `review_sessions` row); PR items in Waiting on you; when a PR merges and the feature isn't Done, the feature offers "Mark done" with one tap (it stays put if Steven is testing); Today shows Reviewing stretches; Week shows PRs opened, merged and median review wait; screenshots in the PR.
 - **Depends on:** V2.11, V2.13. **Scope:** `app`. **Size:** M.
+- **Built (PR for V2.12):** `cli/src/prs.rs` and `cli/src/github.rs`, run at the end of `teseo sync` (which now also runs with an empty queue when a poll is due). Choices beyond the contract: a PR is kept when its head branch has a feature (instead of "had events in the last 14 days", which the CLI can't see without reading every event) or it is open and authored by the token's user, so bot PRs don't create features; open PRs re-read their timeline and checks on every poll, because a check run finishing doesn't change `updated_at`; checks fall back to GitHub Actions runs when the token can't read check runs (fine-grained tokens); the `closed` event of a merge is dropped; renamed features drop a conventional commit prefix from the PR title. Checked against `stevenyepes/teseo` with `gh api` (`cargo test real_repo -- --ignored`).
 
 ## Phase 4: Tokens
 
