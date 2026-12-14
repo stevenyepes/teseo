@@ -62,7 +62,7 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
   const transcript = path.join(cli.home, `${session}.jsonl`);
   writeTranscript(transcript);
 
-  await test.step('hooks for a task, a rate-limit failure and the end, then sync', () => {
+  await test.step('hooks for a task, a rate-limit failure and the end, then sync', async () => {
     cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: session, source: 'startup' });
     cli.hook('claude-code', { hook_event_name: 'UserPromptSubmit', session_id: session, prompt: 'never stored' });
     cli.hook('claude-code', { hook_event_name: 'TaskCreated', session_id: session, task_id: 't1', task_subject: taskLabel });
