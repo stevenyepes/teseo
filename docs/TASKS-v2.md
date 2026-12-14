@@ -236,6 +236,8 @@ derivePullRequests(inputs: TimelineInputs, now: string): PrSummary[];
 
 Reviewing is a focus time state, from `review_sessions` exactly as Testing comes from `testing_sessions`; `TimeState` gains `reviewing`, and it counts as focus in the Week metrics (docs: `teseo-metrics`).
 
+Details pinned down in V2.13: a PR starts `draft` when its first draft event is `ready` (or the row is a draft with no draft events), else `open`; `checks_passed` after `changes_requested` puts it back in `waiting_for_review` (the fix was pushed); a merged or closed row with no matching event uses `merged_at` / `closed_at`. `checks` is `pending` when a `git_push` agent event on the head branch is newer than the latest checks event. Only the first review wait counts in `reviewWaitMs`. Testing beats Reviewing when both are on. `TimelineInputs` gains `pullRequests`, `prEvents` and `reviewSessions`; `AttentionTotals` gains `reviewingHours`. `prMetrics(days, inputs, options)` returns `opened`, `merged`, `medianReviewWaitMs` (waits that ended in the span) and `runsDelivered` (main runs closed in the span whose feature has a merged PR); `dayView` returns it as `prs`.
+
 ### Tokens (V2.15, V2.16)
 
 Claude Code: hooks never parse transcripts. `Stop`, `SubagentStop` and `SessionEnd` add `{session_id, agent_id, path}` to `transcripts.json` next to the queue; `teseo sync` reads each file from its saved byte offset (`transcript-offsets.json`), counts each assistant message once by `message.id` (Claude Code writes one line per content block, each repeating the usage), sums `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` per model, and queues one `token_usage` row per (session, agent, model, read). Row id: UUID v5 `tokens:<session_id>:<agent_id or main>:<model>:<start offset>`. Lines it can't parse are skipped; the transcript format is not a stable API.
@@ -296,7 +298,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** GitHub token from `gh auth token` when `gh` is installed, else `teseo login --github` saves a fine-grained read-only token in the config (file mode 600); the poll rules, ids and events above; PRs on branches without a feature create one through the V2.4 rules; generated titles take the PR title; skips quietly without a token or network, never fails `teseo sync` for a GitHub error; GitHub calls behind a trait with recorded fixtures in tests; checked once against a real repo.
 - **Depends on:** V2.8; V2.9 merged first (same sync code). **Scope:** `cli`. **Size:** M.
 
-### [ ] V2.13 Engine: PR review state, review wait and Reviewing
+### [x] V2.13 Engine: PR review state, review wait and Reviewing
 
 - **Goal:** the app knows which PRs wait on Steven and for how long.
 - **Context:** contract "Pull requests"; `apps/app/src/timeline/deriveTimeline.ts` (testing sessions), `metrics.ts`.

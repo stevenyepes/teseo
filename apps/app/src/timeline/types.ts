@@ -3,7 +3,10 @@ import type {
   Feature,
   FeatureBranch,
   FeatureStageChange,
+  PrEvent,
   Project,
+  PullRequest,
+  ReviewSession,
   TestingSession,
   TimelineOverride,
 } from '../db/schema';
@@ -34,6 +37,14 @@ export type FeatureBranchRow = Pick<FeatureBranch, 'feature_id' | 'project_id' |
   Partial<Pick<FeatureBranch, 'created_at'>>;
 export type StageChangeRow = Pick<FeatureStageChange, 'feature_id' | 'from_stage' | 'to_stage' | 'changed_at'>;
 export type TestingSessionRow = Pick<TestingSession, 'id' | 'feature_id' | 'started_at' | 'ended_at'>;
+export type PullRequestRow = Pick<
+  PullRequest,
+  'id' | 'project_id' | 'number' | 'url' | 'title' | 'head_branch' | 'state' | 'is_draft' | 'created_at'
+> &
+  Partial<Pick<PullRequest, 'provider' | 'merged_at' | 'closed_at' | 'updated_at'>>;
+export type PrEventRow = Pick<PrEvent, 'id' | 'pull_request_id' | 'kind' | 'occurred_at'>;
+export type ReviewSessionRow = Pick<ReviewSession, 'id' | 'feature_id' | 'started_at' | 'ended_at'> &
+  Partial<Pick<ReviewSession, 'pull_request_id'>>;
 export type OverrideRow = Pick<
   TimelineOverride,
   'id' | 'kind' | 'session_id' | 'feature_id' | 'state' | 'starts_at' | 'ends_at' | 'created_at'

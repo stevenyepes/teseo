@@ -11,6 +11,9 @@ import type {
   OverrideRow,
   ProjectLinks,
   ProjectRow,
+  PrEventRow,
+  PullRequestRow,
+  ReviewSessionRow,
   SessionLinks,
   StageChangeRow,
   TestingSessionRow,
@@ -36,6 +39,10 @@ export type TimelineInputs = {
   featureBranches?: readonly FeatureBranchRow[];
   /** Local `feature_views`, for Waiting on you (V2.10). Empty means nothing was opened. */
   featureViews?: readonly FeatureViewRow[];
+  /** v2 `pull_requests`, `pr_events` and `review_sessions` (V2.13); empty until the app loads them. */
+  pullRequests?: readonly PullRequestRow[];
+  prEvents?: readonly PrEventRow[];
+  reviewSessions?: readonly ReviewSessionRow[];
 };
 
 export type TimelineOptions = {
@@ -79,6 +86,7 @@ export type Segment = {
 
 export type Interval = { start: number; end: number };
 type TestingInterval = Interval & { featureId: string | null };
+type FocusSession = Pick<TestingSessionRow, 'feature_id' | 'started_at' | 'ended_at'>;
 export type Painted = {
   start: number;
   end: number;
@@ -106,7 +114,9 @@ export type Painted = {
  *   toggle, and for the whole of a testing session.
  * - Away only when no agent is working and Steven is not present, so a long
  *   agent or subagent run counts as Waiting however quiet it is.
- * - Priority: Testing, then Away, then Discovery (an open session linked to a
+ * - Reviewing comes from `review_sessions` exactly as Testing comes from
+ *   `testing_sessions` (V2.13), and is present time the same way.
+ * - Priority: Testing, then Reviewing, then Away, then Discovery (an open session linked to a
  *   feature in Discovery at that minute), then Steering (some agent needs him
  *   and he is present), then Waiting (some agent is working).
  * - Testing left on (no `ended_at`) stops at the away threshold after the last
@@ -115,7 +125,7 @@ export type Painted = {
  *   removes time. `reassign_session` changes linking (see linkSessions).
  * - Boundaries are rounded to the nearest minute.
  *
- * Which feature a stretch belongs to: the testing session's feature; for Discovery
+ * Which feature a stretch belongs to: the testing or review session's feature; for Discovery
  * the most recently prompted discovery session; for Steering the agent that has
  * waited longest; for Waiting the most recently prompted agent. Null means
  * Unassigned (or Away).
@@ -160,11 +170,13 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
 
   const segments = buildSegments(events, away, maxGap);
   const testing = testingIntervals(inputs.testingSessions, events, away, now);
-  const presence = presenceIntervals(events, inputs.testingSessions, testing, away);
+  const reviewSessions = inputs.reviewSessions ?? [];
+  const reviewing = testingIntervals(reviewSessions, events, away, now);
+  const presence = presenceIntervals(events, [...inputs.testingSessions, ...reviewSessions], [...testing, ...reviewing], away);
   const stageAt = stageLookup(inputs.features, inputs.stageChanges);
 
   const cuts = new Set<number>([bounds.start, windowEnd]);
-  for (const i of [...segments, ...testing, ...presence]) cuts.add(i.start).add(i.end);
+  for (const i of [...segments, ...testing, ...reviewing, ...presence]) cuts.add(i.start).add(i.end);
   for (const c of inputs.stageChanges) cuts.add(toMs(c.changed_at));
   const points = [...cuts].filter((t) => t >= bounds.start && t <= windowEnd).sort((a, b) => a - b);
 
@@ -174,6 +186,7 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
     const state = stateAt(start, {
       segments,
       testing,
+      reviewing,
       presence,
       links,
       stageAt,
@@ -276,8 +289,9 @@ function buildSegments(events: TimedEvent[], away: number, maxGap: number): Segm
   return segments;
 }
 
+/** Testing or Reviewing sessions as intervals; one left on stops at the away threshold after the last signal. */
 function testingIntervals(
-  sessions: readonly TestingSessionRow[],
+  sessions: readonly FocusSession[],
   events: { at: number }[],
   away: number,
   now: number,
@@ -301,7 +315,7 @@ function testingIntervals(
 
 function presenceIntervals(
   events: { at: number }[],
-  sessions: readonly TestingSessionRow[],
+  sessions: readonly FocusSession[],
   testing: TestingInterval[],
   away: number,
 ): Interval[] {
@@ -346,6 +360,7 @@ function stateAt(
   ctx: {
     segments: Segment[];
     testing: TestingInterval[];
+    reviewing: TestingInterval[];
     presence: Interval[];
     links: SessionLinks;
     stageAt: (featureId: string, at: number) => string | null;
@@ -355,6 +370,8 @@ function stateAt(
 
   const tests = ctx.testing.filter(inside).sort((a, b) => b.start - a.start);
   if (tests.length > 0) return { state: 'testing', featureId: tests[0].featureId };
+  const reviews = ctx.reviewing.filter(inside).sort((a, b) => b.start - a.start);
+  if (reviews.length > 0) return { state: 'reviewing', featureId: reviews[0].featureId };
 
   const all = ctx.segments.filter(inside);
   if (all.length === 0) return null;

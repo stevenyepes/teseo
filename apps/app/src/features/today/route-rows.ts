@@ -4,6 +4,7 @@ import type { RouteStretch } from '@/timeline';
 export const STATE_LABELS: Record<TimeState, string> = {
   discovery: 'Discovery',
   testing: 'Testing',
+  reviewing: 'Reviewing',
   steering: 'Steering',
   waiting: 'Waiting on agents',
   away: 'Away',
