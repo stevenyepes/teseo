@@ -108,6 +108,10 @@ export async function clearSynthetic() {
     await tx.execute(`DELETE FROM timeline_overrides WHERE feature_id IN (${inProject})`, [project.id]);
     await tx.execute(`DELETE FROM testing_sessions WHERE feature_id IN (${inProject})`, [project.id]);
     await tx.execute(`DELETE FROM feature_stage_changes WHERE feature_id IN (${inProject})`, [project.id]);
+    await tx.execute(`DELETE FROM review_sessions WHERE feature_id IN (${inProject})`, [project.id]);
+    const prs = `SELECT id FROM pull_requests WHERE project_id = ?`;
+    await tx.execute(`DELETE FROM pr_events WHERE pull_request_id IN (${prs})`, [project.id]);
+    await tx.execute(`DELETE FROM pull_requests WHERE project_id = ?`, [project.id]);
     await tx.execute(`DELETE FROM feature_branches WHERE project_id = ?`, [project.id]);
     await tx.execute(`DELETE FROM features WHERE project_id = ?`, [project.id]);
     await tx.execute(`DELETE FROM projects WHERE id = ?`, [project.id]);

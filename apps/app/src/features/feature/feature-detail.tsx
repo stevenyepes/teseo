@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Stage } from '@/db/schema';
 import { AgentRunsSection } from '@/features/agents/feature-runs';
+import { PullRequestsSection } from '@/features/prs/pr-section';
 import { type AgentStatus, agentLine, summarizeRuns } from '@/features/board/agents';
 import { Course } from '@/features/board/course';
 import { STAGE_LABELS } from '@/features/board/stages';
@@ -106,6 +107,14 @@ export function FeatureDetail({ id }: Props) {
         <StageSection feature={feature} agent={agent} now={now} />
         <TotalsSection feature={feature} totals={work.totals} />
         <BranchesSection feature={feature} />
+        <PullRequestsSection
+          featureId={feature.id}
+          stage={stage}
+          testingActive={!!feature.testing_active}
+          prs={work.prs}
+          prEvents={work.prEvents}
+          now={now}
+        />
         <AgentRunsSection runs={work.runs} featureId={feature.id} now={now} />
         <MergeSection key={`merge-${feature.id}`} feature={feature} now={now} />
         {/* Remount on another feature so the draft never leaks between them. */}
@@ -203,6 +212,9 @@ function TotalsSection({ feature, totals }: { feature: FeatureDetailRow; totals:
   const rows: TotalRow[] = [
     { label: 'Discovery', value: formatHours(totals.discoveryHours), line: 'discovery' },
     { label: 'Testing', value: formatHours(totals.testingHours), line: 'testing' },
+    ...(totals.reviewingHours > 0
+      ? [{ label: 'Reviewing', value: formatHours(totals.reviewingHours), line: 'reviewing' as const }]
+      : []),
     { label: 'Steering', value: formatHours(totals.steeringHours), line: 'steering' },
     { label: 'Waiting on agents', value: formatHours(totals.waitingHours), line: 'waiting' },
     {

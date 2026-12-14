@@ -16,7 +16,10 @@ import type {
   FeatureBranchRow,
   FeatureRow,
   OverrideRow,
+  PrEventRow,
   ProjectRow,
+  PullRequestRow,
+  ReviewSessionRow,
   StageChangeRow,
   TestingSessionRow,
 } from '@/timeline/types';
@@ -27,7 +30,10 @@ import {
   TIMELINE_FEATURE_BRANCHES_SQL,
   TIMELINE_FEATURES_SQL,
   TIMELINE_OVERRIDES_SQL,
+  TIMELINE_PR_EVENTS_SQL,
   TIMELINE_PROJECTS_SQL,
+  TIMELINE_PULL_REQUESTS_SQL,
+  TIMELINE_REVIEWS_SQL,
   TIMELINE_TESTING_SQL,
 } from './queries';
 
@@ -57,6 +63,9 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
   const testingSessions = useQuery<TestingSessionRow>(TIMELINE_TESTING_SQL, [to, from]);
   const overrides = useQuery<OverrideRow>(TIMELINE_OVERRIDES_SQL, [to, from]);
   const featureBranches = useQuery<FeatureBranchRow>(TIMELINE_FEATURE_BRANCHES_SQL);
+  const pullRequests = useQuery<PullRequestRow>(TIMELINE_PULL_REQUESTS_SQL);
+  const prEvents = useQuery<PrEventRow>(TIMELINE_PR_EVENTS_SQL);
+  const reviewSessions = useQuery<ReviewSessionRow>(TIMELINE_REVIEWS_SQL, [to, from]);
 
   const inputs = useMemo(
     () => ({
@@ -67,6 +76,9 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       testingSessions: testingSessions.data,
       overrides: overrides.data,
       featureBranches: featureBranches.data,
+      pullRequests: pullRequests.data,
+      prEvents: prEvents.data,
+      reviewSessions: reviewSessions.data,
     }),
     [
       events.data,
@@ -76,9 +88,12 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       testingSessions.data,
       overrides.data,
       featureBranches.data,
+      pullRequests.data,
+      prEvents.data,
+      reviewSessions.data,
     ],
   );
-  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches].some((q) => q.isLoading);
+  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches, pullRequests, prEvents, reviewSessions].some((q) => q.isLoading);
   return { inputs, isLoading };
 }
 

@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { useFeatureViews } from '@/features/agents/provider';
 import { type AgentRun, deriveAgentRuns } from '@/features/agents/runs';
 import { LOOKBACK_MS, useTimelineInputs } from '@/features/derived/use-timeline';
+import { derivePullRequests, type PrSummary } from '@/timeline';
+import type { PrEventRow } from '@/timeline/types';
 
 import { featureTotals, type FeatureTotals } from './totals';
 
@@ -12,6 +14,9 @@ export type FeatureWork = {
   runs: AgentRun[];
   /** When this device last opened the feature. */
   seenAt: string | null;
+  /** The feature's pull requests (V2.13), newest first, and their events for the state path. */
+  prs: PrSummary[];
+  prEvents: readonly PrEventRow[];
 };
 
 /**
@@ -34,5 +39,9 @@ export function useFeatureWork(featureId: string, createdAt: string | null, now:
       .filter((r) => r.featureId === featureId || r.subagents.some((s) => s.featureId === featureId))
       .sort((a, b) => Number(a.state === 'closed') - Number(b.state === 'closed') || b.lastEventAt.localeCompare(a.lastEventAt));
   }, [inputs, views, now, featureId]);
-  return { totals, runs, seenAt: views.seen.get(featureId) ?? null };
+  const prs = useMemo(
+    () => derivePullRequests(inputs, new Date(now).toISOString()).filter((p) => p.featureId === featureId),
+    [inputs, now, featureId],
+  );
+  return { totals, runs, seenAt: views.seen.get(featureId) ?? null, prs, prEvents: inputs.prEvents ?? [] };
 }

@@ -13,6 +13,7 @@ import { ProjectPicker } from '@/features/board/project-picker';
 import { BOARD_SQL, type BoardRow, PROJECTS_SQL } from '@/features/board/queries';
 import { StageList } from '@/features/board/stage-list';
 import { STAGE_LABELS } from '@/features/board/stages';
+import { prsByFeature } from '@/features/prs/labels';
 import { useFabScroll } from '@/features/shell/fab-scroll';
 import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
@@ -27,7 +28,7 @@ export default function BoardScreen() {
   const colors = useColors();
   const fabScroll = useFabScroll();
   const wide = useWindowDimensions().width >= RAIL_BREAKPOINT;
-  const { runs, waiting, inputs, seen, now } = useAgents();
+  const { runs, waiting, prs, inputs, seen, now } = useAgents();
   const { project } = useLocalSearchParams<{ project?: string }>();
   const { data: projects } = useQuery<Project>(PROJECTS_SQL);
   // The chosen project lives in the URL (?project=), so the side rail can select it too.
@@ -37,10 +38,11 @@ export default function BoardScreen() {
   const { data: features } = useQuery<BoardRow>(BOARD_SQL, [projectId]);
   // Agent status per feature comes from the engine's runs (V2.10), over the last day.
   const agents = useMemo(() => summarizeRuns(runs, seen), [runs, seen]);
+  const prsOf = useMemo(() => prsByFeature(prs), [prs]);
   const featureInfo = useMemo(() => new Map(inputs.features.map((f) => [f.id, f])), [inputs.features]);
   const projectInfo = useMemo(() => new Map(inputs.projects.map((p) => [p.id, p])), [inputs.projects]);
   const waitingOn = (
-    <WaitingOnYou items={waiting} runs={runs} features={featureInfo} projects={projectInfo} now={now} />
+    <WaitingOnYou items={waiting} runs={runs} prs={prs} features={featureInfo} projects={projectInfo} now={now} />
   );
   const [selected, setSelected] = useState<Stage | null>(null);
 
@@ -98,7 +100,7 @@ export default function BoardScreen() {
                       {STAGE_LABELS[stage]} · {counts[stage]}
                     </Text>
                     {counts[stage] ? (
-                      <StageList features={byStage[stage]} agents={agents} now={now} narrow />
+                      <StageList features={byStage[stage]} agents={agents} prs={prsOf} now={now} narrow />
                     ) : (
                       <View style={[styles.empty, { borderColor: colors.line }]}>
                         <Text style={[type.caption, { color: colors.ink3 }]}>Nothing here</Text>
@@ -123,7 +125,7 @@ export default function BoardScreen() {
                     {STAGE_LABELS[stage]} · {counts[stage]}
                   </Text>
                   {counts[stage] ? (
-                    <StageList features={byStage[stage]} agents={agents} now={now} />
+                    <StageList features={byStage[stage]} agents={agents} prs={prsOf} now={now} />
                   ) : (
                     <Text style={[type.caption, { color: colors.ink3 }]}>
                       Nothing in {STAGE_LABELS[stage]}. Tap it again to see every stage.

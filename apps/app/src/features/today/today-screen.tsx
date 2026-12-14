@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RunsSummary } from '@/features/agents/runs-summary';
+import { PrSummaryRows } from '@/features/prs/pr-metrics';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, isDay, localDay } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -77,6 +78,7 @@ export function TodayScreen() {
       <View style={styles.container}>
         <Summary view={view} />
         <RunsSummary metrics={view.agents} />
+        <PrSummaryRows metrics={view.prs} />
         {view.stretches.length > 0 ? (
           <Section
             title="Route"
@@ -142,6 +144,7 @@ function Summary({ view }: { view: DayView }) {
   const rows: Row[] = [
     { label: STATE_LABELS.discovery, value: formatHours(m.discoveryHours), line: 'discovery' },
     { label: STATE_LABELS.testing, value: formatHours(m.testingHours), line: 'testing' },
+    { label: STATE_LABELS.reviewing, value: formatHours(m.reviewingHours), line: 'reviewing' },
     { label: STATE_LABELS.steering, value: formatHours(m.steeringHours), line: 'steering' },
     { label: STATE_LABELS.waiting, value: formatHours(m.waitingHours), line: 'waiting' },
     { label: 'Missed signals', value: `${Math.round(m.missedSignalMinutes)} min` },
