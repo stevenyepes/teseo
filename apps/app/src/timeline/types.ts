@@ -17,8 +17,16 @@ export type EventRow = Pick<AgentEvent, 'id' | 'kind' | 'session_id' | 'repo_pat
    * v2 columns, optional so v1 queries and tests still fit: `repo_key`, the subagent's
    * `agent_id`, and the `machine` (hostname) and `machine_id` the hook ran on (shown, not used for linking).
    */
-  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id' | 'machine' | 'machine_id'>>;
+  Partial<Pick<AgentEvent, 'repo_key' | 'agent_id' | 'machine' | 'machine_id'>> &
+  /**
+   * v2 phase 2 columns for agent runs (V2.10), optional for the same reason: the agent
+   * `tool`, `model` and subagent `agent_type`, the `detail` code behind a state, the task
+   * `label`, `in_flight` background tasks at a Stop, and the run's `worktree_path`.
+   */
+  Partial<Pick<AgentEvent, 'tool' | 'model' | 'agent_type' | 'detail' | 'label' | 'in_flight' | 'worktree_path'>>;
 export type FeatureRow = Pick<Feature, 'id' | 'project_id' | 'slug' | 'stage' | 'repo_path' | 'branch' | 'stage_changed_at'>;
+/** When this device last opened a feature (local `feature_views`, id = feature id). */
+export type FeatureViewRow = { id: string; seen_at: string | null };
 export type ProjectRow = Pick<Project, 'id' | 'repo_name'> &
   /** v2 columns, optional so v1 queries and tests still fit. */
   Partial<Pick<Project, 'repo_key' | 'default_branch'>>;

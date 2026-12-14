@@ -204,14 +204,16 @@ Live state, from a run's events in order (spec "Agent state, live"):
 
 | State | Rule |
 | --- | --- |
-| `working` | last event is `prompt_submitted`, `agent_active`, `subagent_started`, a git marker, a task event or `cwd_changed` within 5 minutes; or `agent_stopped` with `in_flight > 0`; or a subagent of the run is `working` |
+| `working` | last event is `prompt_submitted`, `agent_active`, `subagent_started`, a git marker, a task event or `cwd_changed`; or `agent_stopped` with `in_flight > 0`; or a subagent of the run is `working`. It lasts until the next event or the 30-minute silence rule below |
 | `needs_you` | last event is `needs_input` (any detail but `idle_prompt`, which is `finished_turn`) |
-| `finished_turn` | last event is `agent_stopped` with nothing in flight, or `subagent_stopped` for a subagent run |
+| `finished_turn` | last event is `agent_stopped` with nothing in flight, or `session_start` (waiting for a first prompt); a later `idle_prompt` keeps the time the turn finished |
 | `failed` | last event is `agent_failed` |
 | `interrupted` | last event is `agent_interrupted` |
-| `closed` | `session_end`, or 180 minutes since the last event (v1 rule), or a `working` run silent for 30 minutes |
+| `closed` | `session_end`, or 180 minutes since the last event (v1 rule), or a `working` run silent for 30 minutes; a silence close sets `endedAt` to the last event. An event after a close reopens the run |
 
-Outcome once closed: the state just before closing maps `finished_turn` to `completed`, `failed` to `failed`, `interrupted` to `interrupted`, `needs_you` to `abandoned`; a run that closed while `working` is `abandoned`. A subagent run closes at its `subagent_stopped` with outcome `completed`, or with its parent. `agent_failed` and `agent_interrupted` end "working" in `deriveTimeline` the same way `agent_stopped` does. Waiting on you holds runs in `needs_you`, then PRs (V2.13), then features in Testing, each with how long it has waited; a needs-you run disappears once the feature is opened after it began waiting (`feature_views`, DESIGN.md rule 4), as the board does today.
+Outcome once closed: the state just before closing maps `finished_turn` to `completed`, `failed` to `failed`, `interrupted` to `interrupted`, `needs_you` to `abandoned`; a run that closed while `working` is `abandoned`. A subagent run closes at its `subagent_stopped` with outcome `completed` (so it never shows `finished_turn`), or with its parent, or as `abandoned` when it is `working` and silent for 30 minutes. Subagent events without `agent_id` (before V2.1) only keep the main run working. `agent_failed` and `agent_interrupted` end "working" in `deriveTimeline` the same way `agent_stopped` does. Waiting on you holds runs in `needs_you`, then PRs (V2.13), then features in Testing, each with how long it has waited; a needs-you run disappears once the feature is opened after it began waiting (`feature_views`, DESIGN.md rule 4), as the board does today. `TimelineInputs` gains `featureViews` (local `feature_views` rows: `id`, `seen_at`) for that; Unassigned runs stay until answered. A Testing item's `since` is its latest move to Testing.
+
+Per-day and per-week agent numbers: `agentMetrics(days, inputs, options)` returns `runsByOutcome` (main runs closed in the span), `subagentsByType` (`agentType`, `runs`, `runMs` for subagents started in the span) and `agentWaitByProject` (time main runs sat in `needs_you`, `finished_turn`, `failed` or `interrupted`, until their next event and at most 180 minutes per wait). `dayView` returns it as `agents`.
 
 ### Pull requests (V2.12, V2.13)
 
@@ -271,7 +273,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** kinds, detail codes, `label` and `in_flight` as in the hook mapping; `teseo install-hooks` registers `StopFailure`, `Interrupt`, `TaskCreated`, `TaskCompleted`, `CwdChanged` for Claude Code and `Interrupt` for Codex (diff and confirm as today); PostToolUse matches `git commit`, `git push`, `gh pr create` in the command and stores only the kind; labels are single-line, trimmed to 120 chars, and only from `task_subject`; uploads send `label` and `in_flight`; hooks exit 0 on anything unexpected; unit tests with real payload fixtures for each new hook.
 - **Depends on:** V2.8 merged and promoted before the new CLI is installed. **Scope:** `cli`. **Size:** M.
 
-### [ ] V2.10 Engine: agent runs, live state, outcomes and Waiting on you
+### [x] V2.10 Engine: agent runs, live state, outcomes and Waiting on you
 
 - **Goal:** the app can answer "did the agent finish, and what is waiting on me?"
 - **Context:** contract "Agent runs"; `apps/app/src/timeline/linkSessions.ts` (piece keys), `apps/app/src/features/board/agents.ts` (the interim board rule this replaces).
