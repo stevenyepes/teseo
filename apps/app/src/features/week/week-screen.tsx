@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { RunsSummary } from '@/features/agents/runs-summary';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, formatWeek, isDay, localDay, weekStartOf } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -15,7 +16,7 @@ import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { STATE_LABELS } from '@/features/today/route-rows';
 import { spacing, type stateLine, type, useColors } from '@/theme';
-import { addDays, type FlightLevel, type LevelMetrics, type Metrics } from '@/timeline';
+import { addDays, agentMetrics, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { LevelsCourse } from './levels-course';
@@ -33,7 +34,11 @@ export function WeekScreen() {
   const thisWeek = weekStartOf(today);
   const params = useLocalSearchParams<{ week?: string }>();
   const week = isDay(params.week) && params.week <= today ? weekStartOf(params.week) : thisWeek;
-  const { metrics, isLoading } = useWeekMetrics(week, now, timeZone);
+  const { metrics, inputs, isLoading } = useWeekMetrics(week, now, timeZone);
+  const agents = useMemo(
+    () => agentMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
+    [week, inputs, timeZone, now],
+  );
   const [selected, setSelected] = useState<FlightLevel | null>(null);
   const isThisWeek = week === thisWeek;
   const go = (next: string) => router.setParams({ week: next === thisWeek ? undefined : next });
@@ -84,6 +89,7 @@ export function WeekScreen() {
 
         {level ? <LevelDetail level={level} /> : null}
         <Totals metrics={metrics} />
+        <RunsSummary metrics={agents} />
         <Section title="Days">
           {metrics.days.map((d, i) => {
             const future = d.day > today;

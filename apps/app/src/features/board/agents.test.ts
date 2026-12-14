@@ -1,26 +1,38 @@
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  agentLine,
-  type AgentSessionRow,
-  byAgentAttention,
-  formatSince,
-  summarizeAgents,
-  toolLabel,
-} from './agents';
+import type { AgentRun } from '@/features/agents/runs';
 
-const row = (over: Partial<AgentSessionRow>): AgentSessionRow => ({
-  feature_id: 'f1',
-  session_id: 's1',
+import { agentLine, byAgentAttention, formatSince, summarizeRuns, toolLabel } from './agents';
+
+const run = (over: Partial<AgentRun>): AgentRun => ({
+  key: 's1',
+  sessionId: 's1',
+  agentId: null,
+  agentType: null,
   tool: 'claude-code',
-  kind: 'prompt_submitted',
-  occurred_at: '2026-12-10T10:00:00Z',
+  model: null,
+  machineId: null,
+  machine: null,
+  featureId: 'f1',
+  projectId: 'p1',
+  branch: 'feat/x',
+  worktreePath: null,
+  startedAt: '2026-12-10T09:00:00Z',
+  lastEventAt: '2026-12-10T10:00:00Z',
+  endedAt: null,
+  state: 'working',
+  stateSince: '2026-12-10T10:00:00Z',
+  outcome: null,
+  detail: null,
+  inFlight: 0,
+  tasks: [],
+  subagents: [],
   ...over,
 });
 
-describe('summarizeAgents', () => {
-  it('marks a feature whose agent stopped as needing you', () => {
-    const status = summarizeAgents([row({ kind: 'agent_stopped' })]).get('f1');
+describe('summarizeRuns', () => {
+  it('marks a feature whose agent needs input as needing you', () => {
+    const status = summarizeRuns([run({ state: 'needs_you' })]).get('f1');
     expect(status).toEqual({
       needsYou: true,
       stopped: true,
@@ -30,52 +42,49 @@ describe('summarizeAgents', () => {
     });
   });
 
-  it('treats a permission prompt as needing you too', () => {
-    expect(summarizeAgents([row({ kind: 'needs_input' })]).get('f1')?.needsYou).toBe(true);
+  it('shows a finished turn as stopped, not as needing you', () => {
+    expect(summarizeRuns([run({ state: 'finished_turn' })]).get('f1')).toMatchObject({ needsYou: false, stopped: true });
   });
 
-  it('counts working sessions and keeps a stop in the lead', () => {
-    const status = summarizeAgents([
-      row({ session_id: 's1', kind: 'prompt_submitted', occurred_at: '2026-12-10T10:05:00Z' }),
-      row({ session_id: 's2', tool: 'codex', kind: 'agent_stopped', occurred_at: '2026-12-10T10:01:00Z' }),
-      row({ session_id: 's3', kind: 'prompt_submitted', occurred_at: '2026-12-10T10:09:00Z' }),
+  it('counts working runs and keeps a wait in the lead', () => {
+    const status = summarizeRuns([
+      run({ key: 's1', stateSince: '2026-12-10T10:05:00Z' }),
+      run({ key: 's2', tool: 'codex', state: 'needs_you', stateSince: '2026-12-10T10:01:00Z' }),
+      run({ key: 's3', stateSince: '2026-12-10T10:09:00Z' }),
     ]).get('f1');
     expect(status).toMatchObject({ needsYou: true, working: 2, tool: 'codex', since: '2026-12-10T10:01:00Z' });
   });
 
-  it('names the latest prompt when every agent is working', () => {
-    const status = summarizeAgents([
-      row({ session_id: 's1', occurred_at: '2026-12-10T10:00:00Z' }),
-      row({ session_id: 's2', tool: 'codex', occurred_at: '2026-12-10T10:20:00Z' }),
+  it('names the latest working run when every agent is working', () => {
+    const status = summarizeRuns([
+      run({ key: 's1', stateSince: '2026-12-10T10:00:00Z' }),
+      run({ key: 's2', tool: 'codex', stateSince: '2026-12-10T10:20:00Z' }),
     ]).get('f1');
     expect(status).toMatchObject({ needsYou: false, working: 2, tool: 'codex' });
   });
 
-  it('clears needs you once the feature was opened after the stop', () => {
-    const status = summarizeAgents([
-      row({ kind: 'agent_stopped', seen_at: '2026-12-10T10:02:00Z' }),
-    ]).get('f1');
-    expect(status).toMatchObject({ needsYou: false, stopped: true, working: 0 });
+  it('clears needs you once the feature was opened after the wait began', () => {
+    const seen = new Map([['f1', '2026-12-10T10:02:00Z']]);
+    expect(summarizeRuns([run({ state: 'needs_you' })], seen).get('f1')).toMatchObject({
+      needsYou: false,
+      stopped: true,
+    });
   });
 
-  it('lights again when an agent stops after the visit', () => {
-    const status = summarizeAgents([
-      row({ session_id: 's1', kind: 'agent_stopped', occurred_at: '2026-12-10T10:00:00Z', seen_at: '2026-12-10T10:02:00Z' }),
-      row({ session_id: 's2', tool: 'codex', kind: 'needs_input', occurred_at: '2026-12-10T10:05:00Z', seen_at: '2026-12-10T10:02:00Z' }),
-    ]).get('f1');
+  it('lights again when an agent starts waiting after the visit', () => {
+    const seen = new Map([['f1', '2026-12-10T10:02:00Z']]);
+    const status = summarizeRuns(
+      [
+        run({ key: 's1', state: 'needs_you', stateSince: '2026-12-10T10:00:00Z' }),
+        run({ key: 's2', tool: 'codex', state: 'needs_you', stateSince: '2026-12-10T10:05:00Z' }),
+      ],
+      seen,
+    ).get('f1');
     expect(status).toMatchObject({ needsYou: true, tool: 'codex', since: '2026-12-10T10:05:00Z' });
   });
 
-  it('names a working agent over a stop already seen', () => {
-    const status = summarizeAgents([
-      row({ session_id: 's1', kind: 'agent_stopped', occurred_at: '2026-12-10T10:08:00Z', seen_at: '2026-12-10T10:09:00Z' }),
-      row({ session_id: 's2', tool: 'codex', occurred_at: '2026-12-10T10:01:00Z' }),
-    ]).get('f1');
-    expect(status).toMatchObject({ needsYou: false, stopped: true, working: 1, tool: 'codex' });
-  });
-
-  it('leaves out idle and ended sessions', () => {
-    const map = summarizeAgents([row({ kind: 'session_start' }), row({ feature_id: 'f2', kind: 'session_end' })]);
+  it('leaves out closed and unassigned runs', () => {
+    const map = summarizeRuns([run({ state: 'closed', outcome: 'completed' }), run({ featureId: null })]);
     expect(map.size).toBe(0);
   });
 });
@@ -84,8 +93,14 @@ describe('agentLine', () => {
   const now = Date.parse('2026-12-10T10:04:30Z');
 
   it('says how long ago an agent stopped', () => {
-    expect(agentLine({ needsYou: true, stopped: true, working: 0, tool: 'claude-code', since: '2026-12-10T10:00:00Z' }, now)).toBe(
+    expect(agentLine({ needsYou: false, stopped: true, working: 0, tool: 'claude-code', since: '2026-12-10T10:00:00Z' }, now)).toBe(
       'Claude Code · stopped 4 min ago',
+    );
+  });
+
+  it('says how long an agent has needed you', () => {
+    expect(agentLine({ needsYou: true, stopped: true, working: 0, tool: 'codex', since: '2026-12-10T10:00:00Z' }, now)).toBe(
+      'Codex · needs you 4 min',
     );
   });
 
@@ -107,9 +122,9 @@ describe('agentLine with several agents', () => {
 
 describe('byAgentAttention', () => {
   it('puts needs you first and working agents next, keeping order otherwise', () => {
-    const agents = summarizeAgents([
-      row({ feature_id: 'b', kind: 'prompt_submitted' }),
-      row({ feature_id: 'd', session_id: 's2', kind: 'agent_stopped' }),
+    const agents = summarizeRuns([
+      run({ featureId: 'b' }),
+      run({ featureId: 'd', key: 's2', state: 'needs_you' }),
     ]);
     const ids = byAgentAttention(['a', 'b', 'c', 'd'].map((id) => ({ id })), agents).map((f) => f.id);
     expect(ids).toEqual(['d', 'b', 'a', 'c']);

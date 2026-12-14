@@ -1,5 +1,4 @@
 import type { Feature } from '@/db/schema';
-import { EVENT_FEATURE_JOIN } from '@/features/board/queries';
 
 /** One feature with its project name and whether the testing timer runs. */
 export const FEATURE_SQL = `
@@ -13,18 +12,6 @@ export const FEATURE_SQL = `
 export type FeatureDetailRow = Feature & { project_name: string | null;
   project_repo_name: string | null;
   testing_active: number };
-
-/** Latest event of each agent session linked to one feature, as AGENTS_SQL does for a project. */
-export const FEATURE_AGENTS_SQL = `
-  SELECT feature_id, session_id, tool, kind, occurred_at,
-    (SELECT v.seen_at FROM feature_views v WHERE v.id = feature_id) AS seen_at
-  FROM (
-    SELECT f.id AS feature_id, e.session_id, e.tool, e.kind, e.occurred_at,
-      ROW_NUMBER() OVER (PARTITION BY e.session_id ORDER BY e.occurred_at DESC) AS rn
-    FROM agent_events e
-    JOIN features f ON ${EVENT_FEATURE_JOIN}
-    WHERE f.id = ? AND f.stage != 'done' AND e.occurred_at >= ?
-  ) WHERE rn = 1`;
 
 /** The feature's branch links (V2.5). */
 export const FEATURE_BRANCHES_SQL = `

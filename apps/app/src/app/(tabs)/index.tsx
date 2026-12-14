@@ -5,13 +5,14 @@ import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-n
 
 import { type Project, type Stage, STAGES } from '@/db/schema';
 import { AccountPanel } from '@/features/account/account-panel';
-import { type AgentSessionRow, summarizeAgents } from '@/features/board/agents';
+import { useAgents } from '@/features/agents/provider';
+import { WaitingOnYou } from '@/features/agents/waiting-list';
+import { summarizeRuns } from '@/features/board/agents';
 import { Course } from '@/features/board/course';
 import { ProjectPicker } from '@/features/board/project-picker';
-import { AGENTS_SQL, BOARD_SQL, type BoardRow, PROJECTS_SQL } from '@/features/board/queries';
+import { BOARD_SQL, type BoardRow, PROJECTS_SQL } from '@/features/board/queries';
 import { StageList } from '@/features/board/stage-list';
 import { STAGE_LABELS } from '@/features/board/stages';
-import { useNow } from '@/features/board/use-now';
 import { useFabScroll } from '@/features/shell/fab-scroll';
 import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
@@ -20,15 +21,13 @@ import { radius, spacing, type, useColors } from '@/theme';
 
 /** Narrowest web column before the board scrolls sideways. */
 const COLUMN_MIN = 200;
-/** Agent sessions older than this are left off the board. */
-const AGENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const IN_FLIGHT: Stage[] = ['discovery', 'orchestrating', 'testing'];
 
 export default function BoardScreen() {
   const colors = useColors();
   const fabScroll = useFabScroll();
   const wide = useWindowDimensions().width >= RAIL_BREAKPOINT;
-  const now = useNow();
+  const { runs, waiting, inputs, seen, now } = useAgents();
   const { project } = useLocalSearchParams<{ project?: string }>();
   const { data: projects } = useQuery<Project>(PROJECTS_SQL);
   // The chosen project lives in the URL (?project=), so the side rail can select it too.
@@ -36,9 +35,13 @@ export default function BoardScreen() {
   const current = projects.find((p) => p.id === project) ?? projects.at(-1);
   const projectId = current?.id ?? null;
   const { data: features } = useQuery<BoardRow>(BOARD_SQL, [projectId]);
-  const cutoff = new Date(now - AGENT_WINDOW_MS).toISOString();
-  const { data: sessions } = useQuery<AgentSessionRow>(AGENTS_SQL, [projectId, cutoff]);
-  const agents = useMemo(() => summarizeAgents(sessions), [sessions]);
+  // Agent status per feature comes from the engine's runs (V2.10), over the last day.
+  const agents = useMemo(() => summarizeRuns(runs, seen), [runs, seen]);
+  const featureInfo = useMemo(() => new Map(inputs.features.map((f) => [f.id, f])), [inputs.features]);
+  const projectInfo = useMemo(() => new Map(inputs.projects.map((p) => [p.id, p])), [inputs.projects]);
+  const waitingOn = (
+    <WaitingOnYou items={waiting} runs={runs} features={featureInfo} projects={projectInfo} now={now} />
+  );
   const [selected, setSelected] = useState<Stage | null>(null);
 
   const byStage = useMemo(() => {
@@ -74,6 +77,7 @@ export default function BoardScreen() {
       </HeaderBand>
       <View style={styles.container}>
         <AccountPanel />
+        {waitingOn}
         {!projectId ? (
           <Text style={[type.body, { color: colors.ink2 }]}>
             Add a project to start capturing ideas.

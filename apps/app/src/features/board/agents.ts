@@ -1,36 +1,21 @@
 /**
- * Agent status per feature for the board, from the latest hook event of each session.
- *
- * Interim rule until the timeline engine (T2.1) owns session linking: a session belongs to
- * a feature when its events carry the feature id, or match the feature's repo and branch.
+ * Agent status per feature for the board and Feature detail, from the engine's agent runs
+ * (V2.10 contract; see `@/features/agents/runs`).
  */
-
-/** Latest event of one session linked to one feature (see AGENTS_SQL). */
-export type AgentSessionRow = {
-  feature_id: string;
-  session_id: string;
-  tool: string | null;
-  kind: string | null;
-  occurred_at: string;
-  /** When this device last opened the feature (feature_views), if ever. */
-  seen_at?: string | null;
-};
+import type { AgentRun } from '@/features/agents/runs';
 
 export type AgentStatus = {
-  /** An agent stopped and is waiting for input, and the feature wasn't opened since (DESIGN.md rule 4). */
+  /** An agent needs Steven, and the feature wasn't opened since it started waiting (DESIGN.md rule 4). */
   needsYou: boolean;
-  /** Some agent is stopped, whether or not the feature was opened since. */
+  /** Some agent is stopped (needs you, finished its turn, failed or was interrupted). */
   stopped: boolean;
-  /** Sessions whose agent is busy after a prompt. */
+  /** Runs whose agent, or one of its subagents, is busy. */
   working: number;
-  /** Tool of the session the status line talks about. */
+  /** Tool of the run the status line talks about. */
   tool: string | null;
-  /** When that session stopped or last got a prompt. */
+  /** When that run entered its current state. */
   since: string;
 };
-
-const STOPPED = new Set(['agent_stopped', 'needs_input']);
-const WORKING = new Set(['prompt_submitted']);
 
 const TOOL_LABELS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex' };
 
@@ -39,38 +24,42 @@ export function toolLabel(tool: string | null): string {
 }
 
 /**
- * Features with an agent that is stopped or working. Idle and ended sessions are left out.
+ * Features with a live agent run. Closed runs are left out.
  *
- * Opening a feature (feature_views.seen_at) clears "Needs you" for stops that happened
- * before the visit; a later stop lights it again. The status line names, in order: an
- * unseen stop, a working agent, a seen stop; the most recent one on ties.
+ * Opening a feature (`feature_views.seen_at`, by feature id in `seen`) clears "Needs you"
+ * for runs that began waiting before the visit; a later wait lights it again. The status
+ * line names, in order: an unseen wait, a working agent, any other stop; the most recent
+ * one on ties.
  */
-export function summarizeAgents(rows: AgentSessionRow[]): Map<string, AgentStatus> {
+export function summarizeRuns(
+  runs: readonly AgentRun[],
+  seen: ReadonlyMap<string, string | null> = new Map(),
+): Map<string, AgentStatus> {
   const byFeature = new Map<string, AgentStatus & { rank: number }>();
-  for (const row of rows) {
-    const stopped = STOPPED.has(row.kind ?? '');
-    const working = WORKING.has(row.kind ?? '');
-    if (!stopped && !working) continue;
-    const unseen = stopped && !(row.seen_at && row.seen_at >= row.occurred_at);
+  for (const run of runs) {
+    if (!run.featureId || run.state === 'closed') continue;
+    const working = run.state === 'working';
+    const seenAt = seen.get(run.featureId);
+    const unseen = run.state === 'needs_you' && !(seenAt && seenAt >= run.stateSince);
     const rank = unseen ? 0 : working ? 1 : 2;
 
-    const status = byFeature.get(row.feature_id) ?? {
+    const status = byFeature.get(run.featureId) ?? {
       needsYou: false,
       stopped: false,
       working: 0,
-      tool: row.tool,
-      since: row.occurred_at,
+      tool: run.tool,
+      since: run.stateSince,
       rank,
     };
     if (working) status.working += 1;
-    if (stopped) status.stopped = true;
+    else status.stopped = true;
     if (unseen) status.needsYou = true;
-    if (rank < status.rank || (rank === status.rank && row.occurred_at > status.since)) {
+    if (rank < status.rank || (rank === status.rank && run.stateSince > status.since)) {
       status.rank = rank;
-      status.tool = row.tool;
-      status.since = row.occurred_at;
+      status.tool = run.tool;
+      status.since = run.stateSince;
     }
-    byFeature.set(row.feature_id, status);
+    byFeature.set(run.featureId, status);
   }
   return new Map(
     [...byFeature].map(([id, { rank: _rank, ...status }]) => [id, status satisfies AgentStatus]),
@@ -100,11 +89,12 @@ export function formatSince(since: string, now: number): string {
   return `${Math.floor(minutes / 60)} h`;
 }
 
-/** Status line under a feature title, e.g. "Claude Code · stopped 4 min ago". */
+/** Status line under a feature title, e.g. "Codex · needs you 4 min" or "Claude Code · stopped 4 min ago". */
 export function agentLine(status: AgentStatus, now: number): string {
   const since = formatSince(status.since, now);
+  if (status.needsYou) return `${toolLabel(status.tool)} · needs you ${since === 'just now' ? 'now' : since}`;
   // A seen stop only leads the line when no agent is working.
-  if (status.needsYou || status.working === 0) {
+  if (status.working === 0) {
     return `${toolLabel(status.tool)} · stopped ${since === 'just now' ? since : `${since} ago`}`;
   }
   const who = status.working > 1 ? `${status.working} agents` : toolLabel(status.tool);

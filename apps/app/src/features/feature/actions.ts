@@ -56,13 +56,13 @@ export async function moveTo(id: string, from: Stage, to: Stage, doneRef?: strin
  */
 export async function markSeen(featureId: string) {
   const at = new Date().toISOString();
-  const { rowsAffected } = await db.execute(`UPDATE feature_views SET seen_at = ? WHERE id = ?`, [
-    at,
-    featureId,
-  ]);
-  if (!rowsAffected) {
-    await db.execute(`INSERT INTO feature_views (id, seen_at) VALUES (?, ?)`, [featureId, at]);
-  }
+  // PowerSync tables are views, whose UPDATE reports no affected rows, so check for the row
+  // first. One transaction, so two quick visits can't both insert it.
+  await db.writeTransaction(async (tx) => {
+    const row = await tx.getOptional(`SELECT id FROM feature_views WHERE id = ?`, [featureId]);
+    if (row) await tx.execute(`UPDATE feature_views SET seen_at = ? WHERE id = ?`, [at, featureId]);
+    else await tx.execute(`INSERT INTO feature_views (id, seen_at) VALUES (?, ?)`, [featureId, at]);
+  });
 }
 
 /** V2.5: name a feature whose title was made from its branch. Keeps the slug, which branch matching uses. */
