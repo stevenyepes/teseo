@@ -4,7 +4,8 @@ import { agentMetrics, type AgentMetrics } from './agents';
 import { deriveDay, type Interval, type TimelineInputs } from './deriveTimeline';
 import { dayMetrics, type DayMetrics, type MetricsOptions } from './metrics';
 import { prMetrics, type PrMetrics } from './pullRequests';
-import { toMs } from './time';
+import { type TokenCount, tokenTotals } from './tokens';
+import { systemTimeZone, toIso, toMs } from './time';
 import type { OverrideRow } from './types';
 
 /**
@@ -47,6 +48,8 @@ export type DayView = {
   agents: AgentMetrics;
   /** PRs opened and merged, median review wait and runs delivered for the day (V2.13). */
   prs: PrMetrics;
+  /** Tokens used that day, split input, output and cache, with the API-price equivalent (V2.16). */
+  tokens: TokenCount;
   /** The newest override that changes this day, for Undo. */
   lastOverride: OverrideRow | null;
 };
@@ -119,6 +122,11 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
     metrics: dayMetrics(day, inputs, options),
     agents: agentMetrics([day], inputs, options),
     prs: prMetrics([day], inputs, options),
+    tokens: tokenTotals(inputs, {
+      from: toIso(bounds.start),
+      to: toIso(bounds.end),
+      timeZone: options.timeZone ?? systemTimeZone(),
+    }).all,
     lastOverride: lastOverrideFor(inputs.overrides, bounds, (id) => byId.has(id) || rawIds.has(id)),
   };
 }

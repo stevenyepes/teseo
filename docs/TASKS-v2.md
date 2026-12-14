@@ -248,6 +248,8 @@ Token rows go in their own outbox (`token-queue.jsonl`) and upload after events.
 
 Engine: `tokenTotals(inputs, { from, to })` returns totals by run key, feature id and day (input, output, cache read, cache write, total), and `estimateCost(totals, model)` uses a dated price table in `apps/app/src/timeline/prices.ts` (USD per million tokens per model family, with cache read and write rates). A model with no price shows tokens only.
 
+Details pinned down in V2.16: `TimelineInputs` gains `tokenUsage`. `tokenTotals(inputs, { from, to, timeZone })` returns `{ all, byRun, byFeature, byDay }` of `TokenCount` (`input`, `output`, `cacheRead`, `cacheWrite`, `total`, `costUsd`, `unpricedTokens`); a row's feature is its run's, else its main run's, else Unassigned (`null`). Each model is priced separately, and `costUsd` covers the priced models only (null when none is priced). `estimateCost(totals, model)` returns USD or null. `priceFor` matches the model id exactly after dropping a date, provider prefix, Bedrock version or `[1m]` tag, so a new model shows tokens only instead of a cousin's price. `input` means uncached input: the Codex capture (V2.15) subtracts cached tokens from OpenAI's `input_tokens`. `AgentRun.tokens` is `TokenCount | null`: a subagent's own tokens, a main run's including its subagents. `dayView` returns the day's tokens as `tokens`. `waitingOnYou` lives in `waiting.ts` (still exported from the engine's index) so the engine has no import cycles.
+
 ### Waves and merge order, phases 2 to 4
 
 | Phase | CLI | Engine | UI |
@@ -321,7 +323,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** transcript paths recorded by hooks and read by `teseo sync` from saved offsets, counted once per message id; Codex `PostModelRequest` hook (registered by `install-hooks`) queues a row per request, with a real payload fixture; separate token outbox uploaded after events, with deterministic ids so a retry writes nothing new; a hook still does no file parsing; tests with transcript fixtures (repeated usage lines, unknown lines, a subagent transcript, a file that grew between syncs).
 - **Depends on:** V2.8; V2.12 merged first (same sync code). **Scope:** `cli`. **Size:** M.
 
-### [ ] V2.16 Engine: token totals and price table
+### [x] V2.16 Engine: token totals and price table
 
 - **Goal:** tokens per run, feature and day, with an estimated API-price cost.
 - **Context:** contract "Tokens"; spec "Tokens" and open question 6.
