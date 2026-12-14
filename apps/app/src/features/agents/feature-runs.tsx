@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { toolLabel } from '@/features/board/agents';
 import { Icon } from '@/features/shell/icon';
+import { formatTokens } from '@/features/tokens/format';
 import { divider, OutlineButton, Section } from '@/features/shell/ui';
 import { spacing, type, useColors } from '@/theme';
 
@@ -50,13 +51,16 @@ function RunRow({ run, featureId, now, first }: { run: AgentRun; featureId: stri
     <View
       style={[styles.run, !first && divider(colors)]}
       accessible
-      accessibilityLabel={`${toolLabel(run.tool)}, ${outcomeLabel(run)}, ${formatMinutes(runDuration(run, now))}`}>
+      accessibilityLabel={`${toolLabel(run.tool)}, ${outcomeLabel(run)}, ${formatMinutes(runDuration(run, now))}${run.tokens?.total ? `, ${run.tokens.total} tokens` : ''}`}>
       <View style={styles.head}>
         <RunDot state={run.state === 'closed' && failed ? 'failed' : run.state} size={10} />
         <Text style={[type.label, styles.grow, { color: failed ? colors.danger : colors.ink }]}>
           {toolLabel(run.tool)} · {outcomeLabel(run)}
         </Text>
-        <Text style={[type.label, styles.num, { color: colors.ink }]}>{formatMinutes(runDuration(run, now))}</Text>
+        <Text style={[type.label, styles.num, { color: colors.ink }]}>
+          {formatMinutes(runDuration(run, now))}
+          {run.tokens?.total ? ` · ${formatTokens(run.tokens.total)}` : ''}
+        </Text>
       </View>
       {where || run.model ? (
         <Text style={[type.caption, styles.indent, { color: colors.ink2 }]}>
@@ -69,6 +73,7 @@ function RunRow({ run, featureId, now, first }: { run: AgentRun; featureId: stri
             <Text key={s.key} style={[type.caption, { color: colors.ink2 }]}>
               {s.agentType ?? 'Subagent'} subagent ·{' '}
               {s.state === 'working' ? `running ${formatMinutes(now - Date.parse(s.startedAt))}` : formatMinutes(runDuration(s, now))}
+              {s.tokens?.total ? ` · ${formatTokens(s.tokens.total)} tokens` : ''}
             </Text>
           ))}
         </View>

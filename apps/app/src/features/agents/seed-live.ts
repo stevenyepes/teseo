@@ -136,5 +136,29 @@ export async function seedLiveAgents(now = Date.now()) {
       [-72, 'agent_interrupted', { detail: 'user' }],
       [-70, 'session_end'],
     ]);
+
+    // V2.17: token rows as `teseo sync` writes them (numbers only), per session, agent and model.
+    type T = [name: string, agent: string | null, tool: string, model: string, min: number, i: number, o: number, cr: number, cw: number];
+    const rows: T[] = [
+      ['inbox', null, 'claude-code', 'claude-opus-5-5', -2, 6_200, 3_100, 24_800, 2_400],
+      ['inbox', 'explore', 'claude-code', 'claude-haiku-5-5', -1, 3_400, 900, 6_100, 0],
+      ['inbox', 'tests', 'claude-code', 'claude-sonnet-5-5', -1, 1_800, 600, 2_200, 0],
+      ['inbox-tests', null, 'codex', 'gpt-5.5-codex', -2, 4_100, 1_200, 3_900, 0],
+      ['sync', null, 'codex', 'gpt-5.5', -5, 7_800, 2_900, 15_200, 0],
+      ['earlier', null, 'claude-code', 'claude-opus-5-5', -18, 9_400, 4_200, 41_000, 3_100],
+      ['done', null, 'claude-code', 'claude-opus-5-5', -96, 14_100, 8_800, 66_000, 4_900],
+      ['done', 'plan', 'claude-code', 'claude-opus-5-5', -120, 4_200, 2_100, 9_300, 800],
+      ['failed', null, 'codex', 'gpt-5.5', -89, 8_100, 3_300, 19_600, 0],
+      ['stopped', null, 'claude-code', 'claude-opus-5-5', -72, 2_900, 1_100, 7_400, 900],
+      ['brain', null, 'claude-code', 'claude-sonnet-5-5', -1, 2_200, 700, 5_400, 600],
+    ];
+    for (const [name, agent, tool, model, min, i, o, cr, cw] of rows) {
+      await tx.execute(
+        `INSERT INTO token_usage (id, tool, session_id, agent_id, model, occurred_at, requests,
+           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
+         VALUES (uuid(), ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+        [tool, `synthetic-live-${name}-${stamp}`, agent, model, at(min), i, o, cr, cw],
+      );
+    }
   });
 }
