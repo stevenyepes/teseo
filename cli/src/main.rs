@@ -141,33 +141,43 @@ fn run(command: Command) -> Result<()> {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input)?;
             let json: serde_json::Value = serde_json::from_str(&input)?;
-            let event = match tool {
+            let events = match tool {
                 HookTool::ClaudeCode => event::from_claude_code_hook(&json, &event::SystemContext),
                 HookTool::Codex => event::from_codex_hook(&json, &event::SystemContext),
             };
-            let Some(mut event) = event else {
+            let Some(first) = events.first() else {
                 return Ok(());
             };
             // Ignored repos never reach the queue. An unreadable list drops the event too
             // (the error is swallowed like any hook error), so ignored work is never recorded.
-            if ignore::load(&ignore::path()?)?.matches(&event) {
+            // Every event of one hook shares its workspace, so the first one decides.
+            if ignore::load(&ignore::path()?)?.matches(first) {
                 return Ok(());
             }
             // The stable machine id; a missing or unreadable file never blocks the event.
-            event.machine_id = machine::path()
-                .and_then(|path| machine::ensure(&path, event.machine.as_deref()))
+            let machine_id = machine::path()
+                .and_then(|path| machine::ensure(&path, first.machine.as_deref()))
                 .ok()
                 .map(|m| m.id);
             let paths = queue::Paths::from_env()?;
-            // Tool calls are frequent: keep one `agent_active` per session per window,
-            // whichever agent sent it.
-            if event.kind == "agent_active"
-                && !queue::claim_activity(&paths, &event.session_id, std::time::SystemTime::now())?
-            {
-                return Ok(());
+            let mut upload = false;
+            for mut event in events {
+                event.machine_id = machine_id;
+                // Tool calls are frequent: keep one `agent_active` per session per window,
+                // whichever agent sent it. Git markers are never throttled.
+                if event.kind == "agent_active"
+                    && !queue::claim_activity(
+                        &paths,
+                        &event.session_id,
+                        std::time::SystemTime::now(),
+                    )?
+                {
+                    continue;
+                }
+                queue::append(&paths, &event)?;
+                upload |= sync::triggers_upload(&event.kind);
             }
-            queue::append(&paths, &event)?;
-            if sync::triggers_upload(&event.kind) {
+            if upload {
                 sync::spawn_background(&paths)?;
             }
             Ok(())

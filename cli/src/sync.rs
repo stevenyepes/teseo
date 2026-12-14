@@ -28,9 +28,10 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The columns we send. Naming them lets PostgREST accept rows where optional
 /// fields are missing, and leaves `owner_id` to its `auth.uid()` default.
-/// The v2 columns need the V2.1 migration on the server, and `machine_id` the V2.7 one.
+/// The v2 columns need the V2.1 migration on the server, `machine_id` the V2.7 one, and
+/// `label`, `in_flight` and the phase 2 kinds the V2.8 one.
 const COLUMNS: &str = "id,tool,kind,session_id,repo_path,repo_key,worktree_path,branch,machine,\
-                       machine_id,agent_id,agent_type,model,detail,occurred_at";
+                       machine_id,agent_id,agent_type,model,detail,label,in_flight,occurred_at";
 
 /// Sends one batch; `Ok` means the server stored (or already had) every row.
 pub trait Uploader {
@@ -243,9 +244,12 @@ pub fn link_outbox(
 }
 
 /// Hook events after which a background sync starts: the agent has finished
-/// a turn or a session, so there is something worth uploading.
+/// a turn (however it ended) or a session, so there is something worth uploading.
 pub fn triggers_upload(kind: &str) -> bool {
-    matches!(kind, "agent_stopped" | "session_end")
+    matches!(
+        kind,
+        "agent_stopped" | "agent_failed" | "agent_interrupted" | "session_end"
+    )
 }
 
 /// Starts `teseo sync` in the background, detached from the hook, at most once

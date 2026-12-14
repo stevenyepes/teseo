@@ -42,8 +42,15 @@ impl Agent {
                 ("UserPromptSubmit", false),
                 ("Notification", false),
                 ("Stop", false),
+                ("StopFailure", false),
+                // Claude Code ignores `async` on Interrupt.
+                ("Interrupt", false),
                 ("SubagentStart", false),
                 ("SubagentStop", false),
+                // Exit 2 would block the task; the hook always exits 0.
+                ("TaskCreated", false),
+                ("TaskCompleted", false),
+                ("CwdChanged", false),
                 ("PostToolUse", false),
                 ("SessionEnd", false),
             ],
@@ -459,6 +466,40 @@ mod tests {
             hooks["Stop"],
             json!([{ "hooks": [{ "type": "command", "command": "/usr/local/bin/teseo hook codex" }] }])
         );
+    }
+
+    #[test]
+    fn registers_the_outcome_hooks_for_claude_code() {
+        let mut settings = json!({});
+        install(&mut settings, Agent::ClaudeCode, BIN).unwrap();
+        let hooks = settings["hooks"].as_object().unwrap();
+        for event in [
+            "StopFailure",
+            "Interrupt",
+            "TaskCreated",
+            "TaskCompleted",
+            "CwdChanged",
+        ] {
+            assert_eq!(
+                hooks[event],
+                json!([{ "hooks": [{ "type": "command", "command": "/usr/local/bin/teseo hook claude-code" }] }]),
+                "{event}"
+            );
+        }
+        // WorktreeCreate replaces git's worktree creation, and PermissionRequest is covered
+        // by Notification: neither is ever hooked.
+        assert!(!hooks.contains_key("WorktreeCreate"));
+        assert!(!hooks.contains_key("PermissionRequest"));
+    }
+
+    #[test]
+    fn every_registered_hook_makes_an_event() {
+        for (name, _) in Agent::ClaudeCode.events() {
+            assert!(crate::event::claude_code_kind(name).is_some(), "{name}");
+        }
+        for (name, _) in Agent::Codex.events() {
+            assert!(crate::event::codex_kind(name).is_some(), "{name}");
+        }
     }
 
     #[test]

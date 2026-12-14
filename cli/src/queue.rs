@@ -265,6 +265,8 @@ pub(crate) mod tests {
             agent_type: None,
             model: None,
             detail: None,
+            label: None,
+            in_flight: None,
             occurred_at: format!("2026-12-10T21:00:{:02}Z", n % 60),
         }
     }

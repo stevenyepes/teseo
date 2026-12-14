@@ -529,6 +529,8 @@ mod tests {
             agent_type: None,
             model: None,
             detail: None,
+            label: None,
+            in_flight: None,
             occurred_at: NOW.into(),
         }
     }
