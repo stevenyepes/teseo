@@ -28,9 +28,10 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The columns we send. Naming them lets PostgREST accept rows where optional
 /// fields are missing, and leaves `owner_id` to its `auth.uid()` default.
-/// The v2 columns need the V2.1 migration on the server, and `machine_id` the V2.7 one.
+/// The v2 columns need the V2.1 migration on the server, `machine_id` the V2.7 one, and
+/// `label`, `in_flight` and the phase 2 kinds the V2.8 one.
 const COLUMNS: &str = "id,tool,kind,session_id,repo_path,repo_key,worktree_path,branch,machine,\
-                       machine_id,agent_id,agent_type,model,detail,occurred_at";
+                       machine_id,agent_id,agent_type,model,detail,label,in_flight,occurred_at";
 
 /// Sends one batch; `Ok` means the server stored (or already had) every row.
 pub trait Uploader {
@@ -45,7 +46,17 @@ pub struct PostgrestUploader {
 }
 
 impl PostgrestUploader {
+    /// Uploads `agent_events`.
     pub fn new(config: &Config, access_token: String) -> Self {
+        Self::for_table(config, access_token, "agent_events", COLUMNS)
+    }
+
+    /// Uploads `token_usage` (V2.8 migration).
+    pub fn tokens(config: &Config, access_token: String) -> Self {
+        Self::for_table(config, access_token, "token_usage", crate::tokens::COLUMNS)
+    }
+
+    fn for_table(config: &Config, access_token: String, table: &str, columns: &str) -> Self {
         let agent: Agent = Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
@@ -53,7 +64,7 @@ impl PostgrestUploader {
             .into();
         Self {
             url: format!(
-                "{}/rest/v1/agent_events?on_conflict=id&columns={COLUMNS}",
+                "{}/rest/v1/{table}?on_conflict=id&columns={columns}",
                 config.supabase_url.trim_end_matches('/')
             ),
             anon_key: config.anon_key.clone(),
@@ -65,6 +76,18 @@ impl PostgrestUploader {
 
 impl Uploader for PostgrestUploader {
     fn upload(&mut self, batch: &[AgentEvent]) -> Result<()> {
+        self.post(batch)
+    }
+}
+
+impl crate::tokens::TokenUploader for PostgrestUploader {
+    fn upload(&mut self, batch: &[crate::tokens::TokenRow]) -> Result<()> {
+        self.post(batch)
+    }
+}
+
+impl PostgrestUploader {
+    fn post<T: serde::Serialize>(&mut self, batch: &[T]) -> Result<()> {
         let response = self
             .agent
             .post(&self.url)
@@ -100,6 +123,12 @@ pub struct Report {
     /// Events of hidden projects, dropped before upload.
     pub dropped_hidden: usize,
     pub linked: Linked,
+    pub pull_requests: crate::prs::PollReport,
+    /// Why the PR poll failed as a whole, if it did; it never fails the sync.
+    pub pull_request_error: Option<String>,
+    pub tokens: crate::tokens::TokenReport,
+    /// Why token counts didn't upload this time, if they didn't; they stay queued.
+    pub token_error: Option<String>,
 }
 
 /// Moves the queue into the outbox, then uploads the outbox batch by batch,
@@ -155,41 +184,104 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     // Move hook events out of the queue even when we can't upload, so the
     // queue the hooks lock stays small.
     queue::move_to_outbox(paths)?;
-    if queue::read_outbox(paths)?.events.is_empty() {
-        return Ok(Some(Report::default()));
-    }
+    let has_events = !queue::read_outbox(paths)?.events.is_empty();
 
     let config_path = config::config_path()?;
     let Some(mut config) = config::load(&config_path)? else {
+        if !has_events {
+            return Ok(Some(Report::default()));
+        }
         bail!(
             "not signed in, so {} events stay queued; run `teseo login`",
             queue::pending(paths)?
         );
     };
+    // Nothing to upload and no PR poll due: no need to touch the network.
+    let poll_due = queue::slot_free(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL);
+    let has_tokens = crate::tokens::pending(paths);
+    if !has_events && !has_tokens && !poll_due {
+        return Ok(Some(Report::default()));
+    }
     let token = auth::access_token(&config_path, &mut config)
         .with_context(|| format!("{} events stay queued", queue::pending(paths).unwrap_or(0)))?;
 
-    // Create missing projects, features and branch links first, so the board has them
-    // by the time the events arrive. A failure here never blocks the upload: the
-    // engine links events at read time, and the next sync tries again.
     let mut store = Rest::new(&config, token.clone());
-    if let Err(err) = register_machine(&store) {
-        eprintln!("teseo: machine not registered: {err:#}");
-    }
-    let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
-        Ok(result) => result,
-        Err(err) => {
-            eprintln!("teseo: linking skipped: {err:#}");
-            (Linked::default(), 0)
+    let mut report = Report::default();
+    if has_events {
+        // Create missing projects, features and branch links first, so the board has them
+        // by the time the events arrive. A failure here never blocks the upload: the
+        // engine links events at read time, and the next sync tries again.
+        if let Err(err) = register_machine(&store) {
+            eprintln!("teseo: machine not registered: {err:#}");
         }
-    };
+        let (linked, dropped_hidden) = match link_outbox(paths, &mut store, &config.user_id) {
+            Ok(result) => result,
+            Err(err) => {
+                eprintln!("teseo: linking skipped: {err:#}");
+                (Linked::default(), 0)
+            }
+        };
 
-    let mut uploader = PostgrestUploader::new(&config, token);
-    let mut report = upload_outbox(paths, &mut uploader)?;
-    report.linked = linked;
-    report.dropped_hidden = dropped_hidden;
+        let mut uploader = PostgrestUploader::new(&config, token.clone());
+        report = upload_outbox(paths, &mut uploader)?;
+        report.linked = linked;
+        report.dropped_hidden = dropped_hidden;
+    }
+
+    // Token counts, after the events. A failure leaves them queued for the next sync.
+    if has_tokens {
+        let result = upload_tokens(paths, &mut store, &config, token);
+        match result {
+            Ok(tokens) => report.tokens = tokens,
+            Err(err) => report.token_error = Some(format!("{err:#}")),
+        }
+    }
+
+    // Pull requests, after the events: at most every 5 minutes, quietly skipped without a
+    // GitHub token, and never a reason for the sync to fail.
+    if let Some(github_token) = crate::github::token(&config)
+        && queue::claim_slot(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL)?
+    {
+        let mut github = crate::github::Api::new(github_token);
+        match crate::prs::poll(
+            &mut store,
+            &mut github,
+            &config.user_id,
+            time::OffsetDateTime::now_utc(),
+        ) {
+            Ok(polled) => report.pull_requests = polled,
+            Err(err) => report.pull_request_error = Some(format!("{err:#}")),
+        }
+    }
     Ok(Some(report))
 }
+
+/// Reads new transcript lines into token rows, then uploads the token outbox, leaving out
+/// rows of hidden projects.
+fn upload_tokens(
+    paths: &Paths,
+    store: &mut Rest,
+    config: &Config,
+    token: String,
+) -> Result<crate::tokens::TokenReport> {
+    crate::tokens::read_transcripts(paths, SystemTime::now())?;
+    let keys = crate::tokens::queued_repo_keys(paths);
+    let hidden: std::collections::HashSet<String> = if keys.is_empty() {
+        Default::default()
+    } else {
+        link::LinkStore::projects(store)?
+            .into_iter()
+            .filter(|p| p.hidden)
+            .filter_map(|p| p.repo_key)
+            .filter(|k| keys.contains(k))
+            .collect()
+    };
+    let mut uploader = PostgrestUploader::tokens(config, token);
+    crate::tokens::upload(paths, &hidden, &mut uploader)
+}
+
+/// GitHub is polled for pull requests at most this often.
+pub const PR_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Sends this machine's row now, when signed in (after `teseo machine <name>`).
 pub fn register_machine_now() -> Result<()> {
@@ -243,9 +335,12 @@ pub fn link_outbox(
 }
 
 /// Hook events after which a background sync starts: the agent has finished
-/// a turn or a session, so there is something worth uploading.
+/// a turn (however it ended) or a session, so there is something worth uploading.
 pub fn triggers_upload(kind: &str) -> bool {
-    matches!(kind, "agent_stopped" | "session_end")
+    matches!(
+        kind,
+        "agent_stopped" | "agent_failed" | "agent_interrupted" | "session_end"
+    )
 }
 
 /// Starts `teseo sync` in the background, detached from the hook, at most once

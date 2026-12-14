@@ -192,6 +192,7 @@ pub fn config_from_sign_in(
         refresh_token: String::new(),
         access_token: None,
         expires_at: None,
+        github_token: None,
     };
     apply_tokens(&mut config, tokens, now);
     config

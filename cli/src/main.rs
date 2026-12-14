@@ -4,13 +4,16 @@ mod auth;
 mod config;
 mod event;
 mod features;
+mod github;
 mod ignore;
 mod install;
 mod link;
 mod machine;
+mod prs;
 mod queue;
 mod rest;
 mod sync;
+mod tokens;
 mod workspace;
 
 use std::io::{BufRead, IsTerminal, Read, Write};
@@ -33,7 +36,14 @@ enum Command {
         tool: HookTool,
     },
     /// Sign in to Teseo's Supabase backend with your email and password.
+    ///
+    /// With --github, save a read-only GitHub token instead, so `teseo sync` can follow your
+    /// pull requests. Not needed when the GitHub CLI is signed in (`gh auth token`).
     Login {
+        /// Save a GitHub token (fine-grained, read-only: Pull requests and Actions, or a classic
+        /// token with `repo`) for the pull request poller.
+        #[arg(long, conflicts_with_all = ["url", "anon_key", "email"])]
+        github: bool,
         /// Supabase project URL. Defaults to TESEO_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL.
         #[arg(long)]
         url: Option<String>,
@@ -42,7 +52,7 @@ enum Command {
         anon_key: Option<String>,
         #[arg(long)]
         email: Option<String>,
-        /// Read the password from stdin instead of prompting (for scripts and tests).
+        /// Read the password (with --github, the token) from stdin instead of prompting.
         #[arg(long)]
         password_stdin: bool,
     },
@@ -141,42 +151,72 @@ fn run(command: Command) -> Result<()> {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input)?;
             let json: serde_json::Value = serde_json::from_str(&input)?;
-            let event = match tool {
+            let events = match tool {
                 HookTool::ClaudeCode => event::from_claude_code_hook(&json, &event::SystemContext),
                 HookTool::Codex => event::from_codex_hook(&json, &event::SystemContext),
             };
-            let Some(mut event) = event else {
+            let Some(first) = events.first() else {
                 return Ok(());
             };
             // Ignored repos never reach the queue. An unreadable list drops the event too
             // (the error is swallowed like any hook error), so ignored work is never recorded.
-            if ignore::load(&ignore::path()?)?.matches(&event) {
+            // Every event of one hook shares its workspace, so the first one decides.
+            if ignore::load(&ignore::path()?)?.matches(first) {
                 return Ok(());
             }
             // The stable machine id; a missing or unreadable file never blocks the event.
-            event.machine_id = machine::path()
-                .and_then(|path| machine::ensure(&path, event.machine.as_deref()))
+            let machine_id = machine::path()
+                .and_then(|path| machine::ensure(&path, first.machine.as_deref()))
                 .ok()
                 .map(|m| m.id);
             let paths = queue::Paths::from_env()?;
-            // Tool calls are frequent: keep one `agent_active` per session per window,
-            // whichever agent sent it.
-            if event.kind == "agent_active"
-                && !queue::claim_activity(&paths, &event.session_id, std::time::SystemTime::now())?
-            {
-                return Ok(());
+            paths.ensure_dir()?;
+            let mut upload = false;
+            for mut event in events {
+                event.machine_id = machine_id;
+                // A Codex model request is a token row, not an event.
+                if event.kind == tokens::MODEL_REQUEST {
+                    if let Some(row) = tokens::codex_row(&json, &event) {
+                        queue::append_line(&paths.token_queue, &row)?;
+                    }
+                    continue;
+                }
+                // Claude Code transcripts are read by `teseo sync`, never by the hook.
+                if matches!(tool, HookTool::ClaudeCode)
+                    && let Some(transcript) = tokens::transcript_ref(&json, &event)
+                {
+                    queue::append_line(&paths.transcripts, &transcript)?;
+                }
+                // Tool calls are frequent: keep one `agent_active` per session per window,
+                // whichever agent sent it. Git markers are never throttled.
+                if event.kind == "agent_active"
+                    && !queue::claim_activity(
+                        &paths,
+                        &event.session_id,
+                        std::time::SystemTime::now(),
+                    )?
+                {
+                    continue;
+                }
+                queue::append(&paths, &event)?;
+                upload |= sync::triggers_upload(&event.kind);
             }
-            queue::append(&paths, &event)?;
-            if sync::triggers_upload(&event.kind) {
+            if upload {
                 sync::spawn_background(&paths)?;
             }
             Ok(())
         }
         Command::Login {
+            github: true,
+            password_stdin,
+            ..
+        } => login_github(password_stdin),
+        Command::Login {
             url,
             anon_key,
             email,
             password_stdin,
+            ..
         } => login(url, anon_key, email, password_stdin),
         Command::Logout => logout(),
         Command::Whoami => whoami(),
@@ -284,7 +324,11 @@ fn login(
         .sign_in_with_password(&email, &password)
         .context("signing in")?;
     drop(password);
-    let config = auth::config_from_sign_in(&url, &anon_key, &tokens, &email, auth::now());
+    let mut config = auth::config_from_sign_in(&url, &anon_key, &tokens, &email, auth::now());
+    // Signing in again keeps the GitHub token of the same account.
+    config.github_token = previous
+        .filter(|p| p.supabase_url == config.supabase_url && p.user_id == config.user_id)
+        .and_then(|p| p.github_token);
     config::save(&path, &config)?;
     println!("Signed in as {} ({})", config.email, config.supabase_url);
     let host = machine::hostname();
@@ -293,6 +337,42 @@ fn login(
         "This machine is \"{}\" in Teseo; rename it with `teseo machine <name>`.",
         this.name
     );
+    Ok(())
+}
+
+/// `teseo login --github`: checks a GitHub token and saves it in the config.
+fn login_github(token_stdin: bool) -> Result<()> {
+    use github::GitHub;
+    let path = config::config_path()?;
+    let Some(mut config) = config::load(&path)? else {
+        bail!("not signed in; run `teseo login` first");
+    };
+    if github::gh_token().is_some() {
+        println!(
+            "The GitHub CLI is signed in, so Teseo already uses its token; saving this one as a fallback."
+        );
+    }
+    let token = if token_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .context("reading the token from stdin")?;
+        line.trim().to_owned()
+    } else {
+        rpassword::prompt_password("GitHub token: ")
+            .context("reading the token")?
+            .trim()
+            .to_owned()
+    };
+    if token.is_empty() {
+        bail!("no token given");
+    }
+    let login = github::Api::new(token.clone())
+        .login()
+        .context("checking the token with GitHub")?;
+    config.github_token = Some(token);
+    config::save(&path, &config)?;
+    println!("Saved the GitHub token of {login}; `teseo sync` will follow your pull requests.");
     Ok(())
 }
 
@@ -373,9 +453,28 @@ fn sync_command() -> Result<()> {
             linked.branches_linked, linked.projects_created, linked.features_created
         );
     }
-    if report.uploaded == 0 {
+    let prs = &report.pull_requests;
+    if prs.pull_requests > 0 || prs.renamed > 0 {
+        println!(
+            "Updated {} pull requests ({} new features, {} renamed after their PR).",
+            prs.pull_requests, prs.features_created, prs.renamed
+        );
+    }
+    for skipped in &prs.skipped {
+        eprintln!("teseo: pull requests skipped for {skipped}");
+    }
+    if report.tokens.uploaded > 0 {
+        println!("Uploaded {} token counts.", report.tokens.uploaded);
+    }
+    if let Some(err) = &report.token_error {
+        eprintln!("teseo: token counts stay queued: {err}");
+    }
+    if let Some(err) = &report.pull_request_error {
+        eprintln!("teseo: pull requests not polled: {err}");
+    }
+    if report.uploaded == 0 && prs.pull_requests == 0 && report.tokens.uploaded == 0 {
         println!("Nothing to sync.");
-    } else {
+    } else if report.uploaded > 0 {
         let plural = if report.uploaded == 1 { "" } else { "s" };
         println!("Uploaded {} event{plural}.", report.uploaded);
     }
