@@ -16,3 +16,7 @@ streams:
       - SELECT * FROM timeline_overrides WHERE owner_id = auth.user_id()
       - SELECT * FROM feature_branches WHERE owner_id = auth.user_id()
       - SELECT * FROM machines WHERE owner_id = auth.user_id()
+      - SELECT * FROM pull_requests WHERE owner_id = auth.user_id()
+      - SELECT * FROM pr_events WHERE owner_id = auth.user_id()
+      - SELECT * FROM review_sessions WHERE owner_id = auth.user_id()
+      - SELECT * FROM token_usage WHERE owner_id = auth.user_id()
