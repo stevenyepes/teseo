@@ -46,7 +46,17 @@ pub struct PostgrestUploader {
 }
 
 impl PostgrestUploader {
+    /// Uploads `agent_events`.
     pub fn new(config: &Config, access_token: String) -> Self {
+        Self::for_table(config, access_token, "agent_events", COLUMNS)
+    }
+
+    /// Uploads `token_usage` (V2.8 migration).
+    pub fn tokens(config: &Config, access_token: String) -> Self {
+        Self::for_table(config, access_token, "token_usage", crate::tokens::COLUMNS)
+    }
+
+    fn for_table(config: &Config, access_token: String, table: &str, columns: &str) -> Self {
         let agent: Agent = Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
@@ -54,7 +64,7 @@ impl PostgrestUploader {
             .into();
         Self {
             url: format!(
-                "{}/rest/v1/agent_events?on_conflict=id&columns={COLUMNS}",
+                "{}/rest/v1/{table}?on_conflict=id&columns={columns}",
                 config.supabase_url.trim_end_matches('/')
             ),
             anon_key: config.anon_key.clone(),
@@ -66,6 +76,18 @@ impl PostgrestUploader {
 
 impl Uploader for PostgrestUploader {
     fn upload(&mut self, batch: &[AgentEvent]) -> Result<()> {
+        self.post(batch)
+    }
+}
+
+impl crate::tokens::TokenUploader for PostgrestUploader {
+    fn upload(&mut self, batch: &[crate::tokens::TokenRow]) -> Result<()> {
+        self.post(batch)
+    }
+}
+
+impl PostgrestUploader {
+    fn post<T: serde::Serialize>(&mut self, batch: &[T]) -> Result<()> {
         let response = self
             .agent
             .post(&self.url)
@@ -104,6 +126,9 @@ pub struct Report {
     pub pull_requests: crate::prs::PollReport,
     /// Why the PR poll failed as a whole, if it did; it never fails the sync.
     pub pull_request_error: Option<String>,
+    pub tokens: crate::tokens::TokenReport,
+    /// Why token counts didn't upload this time, if they didn't; they stay queued.
+    pub token_error: Option<String>,
 }
 
 /// Moves the queue into the outbox, then uploads the outbox batch by batch,
@@ -173,7 +198,8 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     };
     // Nothing to upload and no PR poll due: no need to touch the network.
     let poll_due = queue::slot_free(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL);
-    if !has_events && !poll_due {
+    let has_tokens = crate::tokens::pending(paths);
+    if !has_events && !has_tokens && !poll_due {
         return Ok(Some(Report::default()));
     }
     let token = auth::access_token(&config_path, &mut config)
@@ -196,10 +222,19 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
             }
         };
 
-        let mut uploader = PostgrestUploader::new(&config, token);
+        let mut uploader = PostgrestUploader::new(&config, token.clone());
         report = upload_outbox(paths, &mut uploader)?;
         report.linked = linked;
         report.dropped_hidden = dropped_hidden;
+    }
+
+    // Token counts, after the events. A failure leaves them queued for the next sync.
+    if has_tokens {
+        let result = upload_tokens(paths, &mut store, &config, token);
+        match result {
+            Ok(tokens) => report.tokens = tokens,
+            Err(err) => report.token_error = Some(format!("{err:#}")),
+        }
     }
 
     // Pull requests, after the events: at most every 5 minutes, quietly skipped without a
@@ -219,6 +254,30 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
         }
     }
     Ok(Some(report))
+}
+
+/// Reads new transcript lines into token rows, then uploads the token outbox, leaving out
+/// rows of hidden projects.
+fn upload_tokens(
+    paths: &Paths,
+    store: &mut Rest,
+    config: &Config,
+    token: String,
+) -> Result<crate::tokens::TokenReport> {
+    crate::tokens::read_transcripts(paths, SystemTime::now())?;
+    let keys = crate::tokens::queued_repo_keys(paths);
+    let hidden: std::collections::HashSet<String> = if keys.is_empty() {
+        Default::default()
+    } else {
+        link::LinkStore::projects(store)?
+            .into_iter()
+            .filter(|p| p.hidden)
+            .filter_map(|p| p.repo_key)
+            .filter(|k| keys.contains(k))
+            .collect()
+    };
+    let mut uploader = PostgrestUploader::tokens(config, token);
+    crate::tokens::upload(paths, &hidden, &mut uploader)
 }
 
 /// GitHub is polled for pull requests at most this often.

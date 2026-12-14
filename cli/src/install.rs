@@ -64,6 +64,8 @@ impl Agent {
                 ("SubagentStop", false),
                 // Runs after every tool call: Codex should never wait for it.
                 ("PostToolUse", true),
+                // Runs after every model request, with its token usage.
+                ("PostModelRequest", true),
                 ("SessionEnd", false),
             ],
         }
@@ -455,6 +457,7 @@ mod tests {
                 "SubagentStart",
                 "SubagentStop",
                 "PostToolUse",
+                "PostModelRequest",
                 "SessionEnd"
             ]
         );

@@ -117,6 +117,7 @@ The sections below show what it writes.
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
     "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook codex", "async": true }] }],
+    "PostModelRequest": [{ "hooks": [{ "type": "command", "command": "teseo hook codex", "async": true }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook codex" }] }]
   }
 }
@@ -152,6 +153,14 @@ After a turn ends (`Stop`, `StopFailure`, `Interrupt`) or a `SessionEnd` hook, t
 - Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
 - Offline or signed out, events stay queued and the hook still exits 0. The next sync uploads them.
 - Only one sync runs at a time (`events.sync.lock`). The last background sync's output is in `events.sync.log`, next to the queue.
+
+## Tokens
+
+Teseo counts tokens per session, subagent and model, and never keeps any text.
+
+- **Claude Code:** the `Stop`, `SubagentStop` and `SessionEnd` hooks only note the transcript's path in `events.transcripts.jsonl`. `teseo sync` reads each transcript from where it stopped (`events.transcripts.offsets.json`), counts every assistant message once (Claude Code writes one line per content block, each repeating the usage), and queues one row per session or subagent, model and read. Lines it can't read are skipped: the transcript format is not a stable API.
+- **Codex:** the `PostModelRequest` hook (registered by `install-hooks`, async) queues one row per model request from its `token_usage`. OpenAI counts cached input inside `input_tokens`, so the row's `input_tokens` is the uncached part and `cache_read_tokens` the cached part, as Anthropic counts them.
+- Rows wait in `events.tokens.jsonl`, move to `events.tokens.outbox.jsonl` on sync and upload to `token_usage` after the events. Transcript rows have ids made from the session, agent, model and read offset, and Codex rows get theirs in the hook, so a retried upload writes nothing new. Rows of ignored repos are never queued, and rows of hidden projects are dropped before upload.
 
 ## Pull requests
 

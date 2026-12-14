@@ -107,6 +107,8 @@ fn hook_name(input: &Value) -> Option<&str> {
 /// every tool call and becomes `agent_active`, a heartbeat that the hook path throttles per
 /// session. Subagent hooks carry the parent's `session_id`, so they attach to the parent session.
 ///
+/// `PostModelRequest` (a model call finished) carries its token usage, and becomes a token row.
+///
 /// Hook names: https://developers.openai.com/codex/hooks
 pub fn codex_kind(hook: &str) -> Option<&'static str> {
     Some(match hook {
@@ -116,6 +118,8 @@ pub fn codex_kind(hook: &str) -> Option<&'static str> {
         "Stop" => "agent_stopped",
         "Interrupt" => "agent_interrupted",
         "PermissionRequest" => "needs_input",
+        // Becomes a token row (`tokens::codex_row`), never an event.
+        "PostModelRequest" => crate::tokens::MODEL_REQUEST,
         "SubagentStart" => "subagent_started",
         "SubagentStop" => "subagent_stopped",
         "PostToolUse" => "agent_active",

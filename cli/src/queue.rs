@@ -13,6 +13,8 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::event::AgentEvent;
 
@@ -33,6 +35,14 @@ pub struct Paths {
     pub activity_dir: PathBuf,
     /// Its modification time is when `teseo sync` last polled GitHub for pull requests.
     pub pr_poll_stamp: PathBuf,
+    /// Claude Code transcripts to count tokens from, one line per hook that named one.
+    pub transcripts: PathBuf,
+    /// How far `teseo sync` has read each transcript.
+    pub transcript_offsets: PathBuf,
+    /// Token rows waiting for a sync: Codex hooks and transcript reads append here.
+    pub token_queue: PathBuf,
+    /// Token rows taken from the queue that the server has not acknowledged yet.
+    pub token_outbox: PathBuf,
 }
 
 impl Paths {
@@ -61,6 +71,10 @@ impl Paths {
             sync_log: sibling("sync.log"),
             activity_dir: sibling("activity"),
             pr_poll_stamp: sibling("prs.stamp"),
+            transcripts: sibling("transcripts.jsonl"),
+            transcript_offsets: sibling("transcripts.offsets.json"),
+            token_queue: sibling("tokens.jsonl"),
+            token_outbox: sibling("tokens.outbox.jsonl"),
             queue,
         }
     }
@@ -77,14 +91,19 @@ impl Paths {
 /// sync` holds only while it moves lines to the outbox (a few milliseconds).
 pub fn append(paths: &Paths, event: &AgentEvent) -> Result<()> {
     paths.ensure_dir()?;
+    append_line(&paths.queue, event)
+}
+
+/// Appends one JSON line to `path` under its file lock.
+pub fn append_line<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&paths.queue)
-        .with_context(|| format!("opening {}", paths.queue.display()))?;
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
     file.lock()
-        .with_context(|| format!("locking {}", paths.queue.display()))?;
-    let mut line = serde_json::to_string(event)?;
+        .with_context(|| format!("locking {}", path.display()))?;
+    let mut line = serde_json::to_string(value)?;
     line.push('\n');
     file.write_all(line.as_bytes())?;
     Ok(())
@@ -94,14 +113,19 @@ pub fn append(paths: &Paths, event: &AgentEvent) -> Result<()> {
 /// Returns how many lines moved. If the process dies between the two steps the
 /// lines end up in both files; that is safe because uploads ignore duplicates.
 pub fn move_to_outbox(paths: &Paths) -> Result<usize> {
-    let mut queue = match OpenOptions::new().read(true).write(true).open(&paths.queue) {
+    move_lines(&paths.queue, &paths.outbox)
+}
+
+/// Moves every line of `from` (taken under its lock) to the end of `to`, then empties `from`.
+pub fn move_lines(from: &Path, to: &Path) -> Result<usize> {
+    let mut queue = match OpenOptions::new().read(true).write(true).open(from) {
         Ok(file) => file,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(0),
-        Err(err) => return Err(err).with_context(|| format!("opening {}", paths.queue.display())),
+        Err(err) => return Err(err).with_context(|| format!("opening {}", from.display())),
     };
     queue
         .lock()
-        .with_context(|| format!("locking {}", paths.queue.display()))?;
+        .with_context(|| format!("locking {}", from.display()))?;
     let mut text = String::new();
     queue.read_to_string(&mut text)?;
     if text.is_empty() {
@@ -113,8 +137,8 @@ pub fn move_to_outbox(paths: &Paths) -> Result<usize> {
     let mut outbox = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&paths.outbox)
-        .with_context(|| format!("opening {}", paths.outbox.display()))?;
+        .open(to)
+        .with_context(|| format!("opening {}", to.display()))?;
     outbox.write_all(text.as_bytes())?;
     outbox.sync_all()?;
     queue.set_len(0)?;
@@ -206,41 +230,56 @@ pub struct Outbox {
 }
 
 pub fn read_outbox(paths: &Paths) -> Result<Outbox> {
-    let text = match fs::read_to_string(&paths.outbox) {
+    let (events, invalid_lines) = read_lines(&paths.outbox)?;
+    Ok(Outbox {
+        events,
+        invalid_lines,
+    })
+}
+
+/// The JSON lines of `path` that parse as `T`, and how many did not. A missing file is empty.
+pub fn read_lines<T: DeserializeOwned>(path: &Path) -> Result<(Vec<T>, usize)> {
+    let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Outbox::default()),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", paths.outbox.display())),
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
     };
-    let mut outbox = Outbox::default();
+    let mut values = Vec::new();
+    let mut invalid = 0;
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         match serde_json::from_str(line) {
-            Ok(event) => outbox.events.push(event),
-            Err(_) => outbox.invalid_lines += 1,
+            Ok(value) => values.push(value),
+            Err(_) => invalid += 1,
         }
     }
-    Ok(outbox)
+    Ok((values, invalid))
 }
 
 /// Replaces the outbox with `events`, atomically, or deletes it when empty.
 pub fn write_outbox(paths: &Paths, events: &[AgentEvent]) -> Result<()> {
-    if events.is_empty() {
-        return match fs::remove_file(&paths.outbox) {
+    write_lines(&paths.outbox, events)
+}
+
+/// Replaces `path` with one JSON line per value, atomically, or deletes it when empty.
+pub fn write_lines<T: Serialize>(path: &Path, values: &[T]) -> Result<()> {
+    if values.is_empty() {
+        return match fs::remove_file(path) {
             Err(err) if err.kind() != ErrorKind::NotFound => {
-                Err(err).with_context(|| format!("removing {}", paths.outbox.display()))
+                Err(err).with_context(|| format!("removing {}", path.display()))
             }
             _ => Ok(()),
         };
     }
-    let tmp = paths.outbox.with_extension("jsonl.tmp");
+    let tmp = path.with_extension("jsonl.tmp");
     let mut file = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
-    for event in events {
-        let mut line = serde_json::to_string(event)?;
+    for value in values {
+        let mut line = serde_json::to_string(value)?;
         line.push('\n');
         file.write_all(line.as_bytes())?;
     }
     file.sync_all()?;
     drop(file);
-    fs::rename(&tmp, &paths.outbox).with_context(|| format!("writing {}", paths.outbox.display()))
+    fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
 }
 
 /// Events still waiting in the queue and the outbox (invalid lines not counted).
