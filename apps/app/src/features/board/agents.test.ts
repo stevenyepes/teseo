@@ -27,6 +27,7 @@ const run = (over: Partial<AgentRun>): AgentRun => ({
   inFlight: 0,
   tasks: [],
   subagents: [],
+  tokens: null,
   ...over,
 });
 

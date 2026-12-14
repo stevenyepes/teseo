@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { useFeatureViews } from '@/features/agents/provider';
 import { type AgentRun, deriveAgentRuns } from '@/features/agents/runs';
 import { LOOKBACK_MS, useTimelineInputs } from '@/features/derived/use-timeline';
-import { derivePullRequests, type PrSummary } from '@/timeline';
+import { derivePullRequests, type PrSummary, type TokenCount, tokenTotals } from '@/timeline';
 import type { PrEventRow } from '@/timeline/types';
 
 import { featureTotals, type FeatureTotals } from './totals';
@@ -17,6 +17,8 @@ export type FeatureWork = {
   /** The feature's pull requests (V2.13), newest first, and their events for the state path. */
   prs: PrSummary[];
   prEvents: readonly PrEventRow[];
+  /** Tokens of every run linked to the feature, with the API-price equivalent (V2.16); null with none. */
+  tokens: TokenCount | null;
 };
 
 /**
@@ -43,5 +45,12 @@ export function useFeatureWork(featureId: string, createdAt: string | null, now:
     () => derivePullRequests(inputs, new Date(now).toISOString()).filter((p) => p.featureId === featureId),
     [inputs, now, featureId],
   );
-  return { totals, runs, seenAt: views.seen.get(featureId) ?? null, prs, prEvents: inputs.prEvents ?? [] };
+  const tokens = useMemo(
+    () =>
+      tokenTotals(inputs, { from: new Date(fromMs).toISOString(), to: new Date(now + 1).toISOString() }).byFeature.get(
+        featureId,
+      ) ?? null,
+    [inputs, fromMs, now, featureId],
+  );
+  return { totals, runs, seenAt: views.seen.get(featureId) ?? null, prs, prEvents: inputs.prEvents ?? [], tokens };
 }

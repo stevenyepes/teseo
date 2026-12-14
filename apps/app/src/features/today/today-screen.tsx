@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RunsSummary } from '@/features/agents/runs-summary';
 import { PrSummaryRows } from '@/features/prs/pr-metrics';
+import { TokenSummary } from '@/features/tokens/token-summary';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, isDay, localDay } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -79,6 +80,7 @@ export function TodayScreen() {
         <Summary view={view} />
         <RunsSummary metrics={view.agents} />
         <PrSummaryRows metrics={view.prs} />
+        <TokenSummary count={view.tokens} />
         {view.stretches.length > 0 ? (
           <Section
             title="Route"

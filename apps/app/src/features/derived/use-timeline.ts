@@ -20,6 +20,7 @@ import type {
   ProjectRow,
   PullRequestRow,
   ReviewSessionRow,
+  TokenUsageRow,
   StageChangeRow,
   TestingSessionRow,
 } from '@/timeline/types';
@@ -35,6 +36,7 @@ import {
   TIMELINE_PULL_REQUESTS_SQL,
   TIMELINE_REVIEWS_SQL,
   TIMELINE_TESTING_SQL,
+  TIMELINE_TOKENS_SQL,
 } from './queries';
 
 /** Events this long before a range can still open a session at its start (the engine's 180 min gap). */
@@ -66,6 +68,7 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
   const pullRequests = useQuery<PullRequestRow>(TIMELINE_PULL_REQUESTS_SQL);
   const prEvents = useQuery<PrEventRow>(TIMELINE_PR_EVENTS_SQL);
   const reviewSessions = useQuery<ReviewSessionRow>(TIMELINE_REVIEWS_SQL, [to, from]);
+  const tokenUsage = useQuery<TokenUsageRow>(TIMELINE_TOKENS_SQL, [from, to]);
 
   const inputs = useMemo(
     () => ({
@@ -79,6 +82,7 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       pullRequests: pullRequests.data,
       prEvents: prEvents.data,
       reviewSessions: reviewSessions.data,
+      tokenUsage: tokenUsage.data,
     }),
     [
       events.data,
@@ -91,9 +95,10 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       pullRequests.data,
       prEvents.data,
       reviewSessions.data,
+      tokenUsage.data,
     ],
   );
-  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches, pullRequests, prEvents, reviewSessions].some((q) => q.isLoading);
+  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches, pullRequests, prEvents, reviewSessions, tokenUsage].some((q) => q.isLoading);
   return { inputs, isLoading };
 }
 

@@ -330,7 +330,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** `tokenTotals` and `estimateCost`; `prices.ts` with current list prices for the Claude and OpenAI models Steven uses, dated and sourced in a comment; unknown models show tokens only; `AgentRun` gains `tokens`; metrics: tokens per day and feature split input, output and cache; tests.
 - **Depends on:** V2.10. **Scope:** `app`. **Size:** S.
 
-### [ ] V2.17 UI: tokens on Agents, Feature detail, Today and Week
+### [x] V2.17 UI: tokens on Agents, Feature detail, Today and Week
 
 - **Goal:** Steven sees what each feature and day cost in tokens.
 - **Context:** mockups: Agents rows ("41k tokens"), Feature detail tokens tile and per-run tokens.
