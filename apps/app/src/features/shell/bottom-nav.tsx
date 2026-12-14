@@ -17,7 +17,7 @@ import { NAV_ITEMS } from './nav';
 /** Material 3 navigation bar height, without the gesture area. */
 export const BOTTOM_NAV_HEIGHT = 80;
 
-/** Compact widths (Android, narrow web): Board, Agents, Today, Week along the bottom. */
+/** Compact widths (Android, narrow web): Board, Agents, Today, Week, Insights along the bottom. */
 export function BottomNav() {
   const colors = useColors();
   const insets = useSafeAreaInsets();

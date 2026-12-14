@@ -4,6 +4,8 @@ import { useMemo } from 'react';
 import {
   dayView,
   type DayView,
+  insights,
+  type Insights,
   localDayBounds,
   type TimelineInputs,
   weekBounds,
@@ -135,4 +137,28 @@ export function useWeekMetrics(
     [weekStart, inputs, timeZone, until],
   );
   return { metrics, inputs, isLoading };
+}
+
+/**
+ * The Insights numbers for a span of local days (several weeks). Events load for the
+ * whole span, and nothing derived is stored: it is worked out again from raw rows.
+ */
+export function useInsights(
+  days: readonly string[],
+  now: number,
+  timeZone: string = systemTimeZone(),
+): { insights: Insights; inputs: Inputs; from: number; until: number; isLoading: boolean } {
+  const first = days[0];
+  const last = days[days.length - 1];
+  const bounds = useMemo(
+    () => ({ start: localDayBounds(first, timeZone).start, end: localDayBounds(last, timeZone).end }),
+    [first, last, timeZone],
+  );
+  const until = Math.min(now, bounds.end);
+  const { inputs, isLoading } = useTimelineInputs(bounds.start - LOOKBACK_MS, until);
+  const value = useMemo(
+    () => insights(days, inputs, { timeZone, now: new Date(until) }),
+    [days, inputs, timeZone, until],
+  );
+  return { insights: value, inputs, from: bounds.start, until, isLoading };
 }
