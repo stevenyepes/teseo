@@ -80,7 +80,9 @@ const agent_events = new Table(
     tool: column.text,
     /**
      * session_start | session_end | prompt_submitted | agent_stopped | needs_input |
-     * subagent_started | subagent_stopped | agent_active (at most one per session every 5 minutes)
+     * subagent_started | subagent_stopped | agent_active (at most one per session every 5 minutes) |
+     * agent_failed | agent_interrupted | task_created | task_completed | git_commit | git_push |
+     * pr_created | cwd_changed (V2.8)
      */
     kind: column.text,
     session_id: column.text,
@@ -101,6 +103,10 @@ const agent_events = new Table(
     detail: column.text,
     /** The machine's stable id (machines.id); null for events older than V2.7. */
     machine_id: column.text,
+    /** The agent's own task subject on task_created / task_completed, one line, at most 120 chars. */
+    label: column.text,
+    /** On agent_stopped: background tasks still running (Claude Code Stop.background_tasks). */
+    in_flight: column.integer,
   },
   { indexes: { occurred: ['occurred_at'], session: ['session_id'], repo_branch: ['repo_key', 'branch'] } },
 );
@@ -131,6 +137,80 @@ const feature_branches = new Table(
     created_at: column.text,
   },
   { indexes: { feature: ['feature_id'], project_branch: ['project_id', 'branch'] } },
+);
+
+/** Pull requests polled from GitHub by `teseo sync`. Link to a feature via feature_branches. */
+const pull_requests = new Table(
+  {
+    owner_id: column.text,
+    project_id: column.text,
+    /** github | gitlab */
+    provider: column.text,
+    number: column.integer,
+    url: column.text,
+    title: column.text,
+    head_branch: column.text,
+    base_branch: column.text,
+    author: column.text,
+    /** open | closed | merged, as of the last poll */
+    state: column.text,
+    is_draft: column.integer,
+    created_at: column.text,
+    updated_at: column.text,
+    merged_at: column.text,
+    closed_at: column.text,
+    polled_at: column.text,
+  },
+  { indexes: { project_branch: ['project_id', 'head_branch'] } },
+);
+
+/** What happened to a pull request, from GitHub timestamps. */
+const pr_events = new Table(
+  {
+    owner_id: column.text,
+    pull_request_id: column.text,
+    /**
+     * opened | converted_to_draft | ready | review_requested | commented | approved |
+     * changes_requested | checks_passed | checks_failed | merged | closed | reopened
+     */
+    kind: column.text,
+    actor: column.text,
+    occurred_at: column.text,
+  },
+  { indexes: { pr: ['pull_request_id', 'occurred_at'] } },
+);
+
+/** Reviewing a PR, a focus state Steven toggles like testing_sessions. */
+const review_sessions = new Table(
+  {
+    owner_id: column.text,
+    feature_id: column.text,
+    pull_request_id: column.text,
+    started_at: column.text,
+    ended_at: column.text,
+  },
+  { indexes: { feature: ['feature_id', 'started_at'] } },
+);
+
+/** Tokens per session or subagent and model, numbers only. */
+const token_usage = new Table(
+  {
+    owner_id: column.text,
+    /** claude-code | codex */
+    tool: column.text,
+    session_id: column.text,
+    /** Null for the main agent. */
+    agent_id: column.text,
+    model: column.text,
+    machine_id: column.text,
+    occurred_at: column.text,
+    requests: column.integer,
+    input_tokens: column.integer,
+    output_tokens: column.integer,
+    cache_read_tokens: column.integer,
+    cache_write_tokens: column.integer,
+  },
+  { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
 );
 
 /** Corrections layered over the derived timeline. */
@@ -170,6 +250,10 @@ export const AppSchema = new Schema({
   timeline_overrides,
   feature_branches,
   machines,
+  pull_requests,
+  pr_events,
+  review_sessions,
+  token_usage,
   feature_views,
 });
 
@@ -182,6 +266,10 @@ export type AgentEvent = Database['agent_events'];
 export type TimelineOverride = Database['timeline_overrides'];
 export type FeatureBranch = Database['feature_branches'];
 export type Machine = Database['machines'];
+export type PullRequest = Database['pull_requests'];
+export type PrEvent = Database['pr_events'];
+export type ReviewSession = Database['review_sessions'];
+export type TokenUsage = Database['token_usage'];
 
 export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] as const;
 export type Stage = (typeof STAGES)[number];

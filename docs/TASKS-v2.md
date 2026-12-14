@@ -1,10 +1,10 @@
 # Teseo v2 tasks
 
-Plan for Teseo v2, starting with phase 1 (automatic linking). Product truth: [v2 spec](https://claude.ai/artifact/QkqXiwcyM2LwULoptHNDQR), plus the v1 sources listed in `docs/TASKS.md`. Same rules as v1: one task, one branch, one PR; tick the box when the PR merges; edit this file in the same PR when a task changes the plan.
+Plan for Teseo v2: phase 1 (automatic linking), then phases 2 to 4 (agents and outcomes, pull requests, tokens) as one parallel wave. Product truth: [v2 spec](https://claude.ai/artifact/QkqXiwcyM2LwULoptHNDQR), plus the v1 sources listed in `docs/TASKS.md`. Same rules as v1: one task, one branch, one PR; tick the box when the PR merges; edit this file in the same PR when a task changes the plan.
 
 ## Status
 
-Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 (this E2E check and docs) closes phase 1.
+Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 closed phase 1. Phases 2 to 4 planned 2026-12-14 (V2.8 to V2.18 below); V2.8 ships their whole schema first.
 
 ## Phase 1 contract
 
@@ -117,8 +117,226 @@ Strip one leading `feat/`, `feature/`, `fix/`, `chore/`, `refactor/`, `docs/`, `
 
 Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 starts uploading new columns.
 
+## Phase 1 follow-ups
+
+Hide a project from the app, and mark auto-created projects in the project picker. Not scheduled yet; they don't block phases 2 to 4.
+
+## Phases 2 to 4 contract
+
+Phases 2 (agents and outcomes), 3 (pull requests) and 4 (tokens) run as one wave of three lanes: CLI (`cli/`), Engine (`apps/app/src/timeline/`) and UI (`apps/app/src/app`, `apps/app/src/features`). Each lane works through its phases in order, and they merge phase by phase: all of phase 2, then 3, then 4. V2.8 ships the whole schema for the three phases first, so no lane waits on a migration. A task that needs to change this contract edits it in its PR.
+
+Decisions taken from the spec's recommended answers (approved 2026-12-11): store the agent's task subjects but nothing else it writes (Q9); GitHub access through `gh auth token`, else a read-only token from `teseo login --github` (Q5); a merged PR suggests Done with one tap instead of moving the feature (Q4); tokens first, dollars only as "API-price equivalent" (Q6); personal GitLab and work MRs wait (Q10).
+
+### Schema (V2.8, migration `20261214000000_agents_prs_tokens.sql`)
+
+| Table | Column or change | Rule |
+| --- | --- | --- |
+| `agent_events` | `kind` | adds `agent_failed`, `agent_interrupted`, `task_created`, `task_completed`, `git_commit`, `git_push`, `pr_created`, `cwd_changed` |
+| `agent_events` | `label` | text, at most 120 chars, one line: the agent's task subject on `task_created` / `task_completed`; null on every other kind |
+| `agent_events` | `in_flight` | smallint: on `agent_stopped`, how many entries `Stop.background_tasks` had; null when the payload has none |
+| `pull_requests` | new table | `id` (UUID v5), `project_id`, `provider` (`github`, `gitlab`), `number`, `url`, `title`, `head_branch`, `base_branch`, `author`, `state` (`open`, `closed`, `merged`), `is_draft`, `created_at`, `updated_at`, `merged_at`, `closed_at`, `polled_at`; unique (`owner_id`, `project_id`, `number`) |
+| `pr_events` | new table | `id` (UUID v5), `pull_request_id`, `kind` (`opened`, `converted_to_draft`, `ready`, `review_requested`, `commented`, `approved`, `changes_requested`, `checks_passed`, `checks_failed`, `merged`, `closed`, `reopened`), `actor` (login), `occurred_at` |
+| `review_sessions` | new table | `id`, `feature_id`, `pull_request_id` (no foreign key), `started_at`, `ended_at`; like `testing_sessions` |
+| `timeline_overrides` | `state` | adds `reviewing` |
+| `token_usage` | new table | `id`, `tool`, `session_id`, `agent_id` (null for the main agent), `model`, `machine_id`, `occurred_at`, `requests`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` |
+
+A PR's feature is not stored: it is the feature whose `feature_branches` row has the PR's (`project_id`, `head_branch`), falling back to v1 `features.branch`. All new tables have owner RLS, grants to `authenticated`, a place in the `powersync` publication and a line in `sync-config.yaml`. Steven's CLI uploads to prod, and prod rejects unknown kinds and tables, so **Promote V2.8 to prod before installing a CLI built from V2.9 or later**; until then new events wait in the queue.
+
+### Hook mapping (V2.9)
+
+| Agent hook | Kind | `detail` | Other fields |
+| --- | --- | --- | --- |
+| Claude `Stop` | `agent_stopped` | | `in_flight` = length of `background_tasks` |
+| Claude `StopFailure` | `agent_failed` | `error` (`rate_limit`, `billing_error`, `server_error`, `max_output_tokens`, ...) | |
+| Claude `Interrupt`, Codex `Interrupt` | `agent_interrupted` | `source` (`user`, `session`, `system`) when sent | Codex `Interrupt` was `agent_stopped` before |
+| Claude `Notification` | `needs_input` | `notification_type` (v1) | |
+| Codex `PermissionRequest` | `needs_input` (unchanged) | `permission` | Claude's `PermissionRequest` is not hooked: `Notification` `permission_prompt` covers it |
+| Claude `TaskCreated` / `TaskCompleted` | `task_created` / `task_completed` | `task_id` | `label` = `task_subject`, trimmed to one line and 120 chars |
+| Claude `CwdChanged` | `cwd_changed` | | workspace fields from the new cwd |
+| `PostToolUse` whose command runs `git commit`, `git push` or `gh pr create` | `git_commit`, `git_push`, `pr_created` | | the command is matched, never stored; these skip the 5-minute `agent_active` throttle |
+| Claude `SubagentStop` | `subagent_stopped` (v1) | | the CLI keeps `agent_transcript_path` locally for tokens (V2.15), never uploads it |
+
+Not hooked: `WorktreeCreate` (it replaces git's own worktree creation), `TeammateIdle`, Claude `PermissionRequest`.
+
+### Agent runs (V2.10)
+
+A run is one session (main agent) or one subagent inside it (`agent_id`). The engine exports, from `apps/app/src/timeline/`:
+
+```ts
+type LiveState = 'working' | 'needs_you' | 'finished_turn' | 'failed' | 'interrupted' | 'closed';
+type Outcome = 'completed' | 'failed' | 'interrupted' | 'abandoned';
+
+type AgentRun = {
+  key: string;              // session id, or `<session id>/<agent id>` for a subagent
+  sessionId: string;
+  agentId: string | null;
+  agentType: string | null; // Explore, test-runner, ...
+  tool: string;             // claude-code | codex
+  model: string | null;
+  machineId: string | null;
+  machine: string | null;   // hostname fallback
+  featureId: string | null; // from the phase 1 links (piece key of its last event)
+  projectId: string | null;
+  branch: string | null;
+  worktreePath: string | null;
+  startedAt: string;
+  lastEventAt: string;
+  endedAt: string | null;   // set once closed
+  state: LiveState;
+  stateSince: string;       // when the current state began
+  outcome: Outcome | null;  // set once closed
+  detail: string | null;    // error type, notification type or interrupt source behind the state
+  inFlight: number;         // background tasks at the last Stop
+  tasks: { id: string; label: string; done: boolean }[];
+  subagents: AgentRun[];    // only on main runs
+};
+
+type WaitingItem =
+  | { kind: 'agent'; runKey: string; featureId: string | null; projectId: string | null; since: string; detail: string | null }
+  | { kind: 'pr'; pullRequestId: string; featureId: string | null; since: string }      // filled in by V2.13
+  | { kind: 'testing'; featureId: string; since: string };
+
+deriveAgentRuns(inputs: TimelineInputs, now: string): AgentRun[];
+waitingOnYou(runs: AgentRun[], inputs: TimelineInputs, now: string): WaitingItem[]; // newest first
+```
+
+Live state, from a run's events in order (spec "Agent state, live"):
+
+| State | Rule |
+| --- | --- |
+| `working` | last event is `prompt_submitted`, `agent_active`, `subagent_started`, a git marker, a task event or `cwd_changed` within 5 minutes; or `agent_stopped` with `in_flight > 0`; or a subagent of the run is `working` |
+| `needs_you` | last event is `needs_input` (any detail but `idle_prompt`, which is `finished_turn`) |
+| `finished_turn` | last event is `agent_stopped` with nothing in flight, or `subagent_stopped` for a subagent run |
+| `failed` | last event is `agent_failed` |
+| `interrupted` | last event is `agent_interrupted` |
+| `closed` | `session_end`, or 180 minutes since the last event (v1 rule), or a `working` run silent for 30 minutes |
+
+Outcome once closed: the state just before closing maps `finished_turn` to `completed`, `failed` to `failed`, `interrupted` to `interrupted`, `needs_you` to `abandoned`; a run that closed while `working` is `abandoned`. A subagent run closes at its `subagent_stopped` with outcome `completed`, or with its parent. `agent_failed` and `agent_interrupted` end "working" in `deriveTimeline` the same way `agent_stopped` does. Waiting on you holds runs in `needs_you`, then PRs (V2.13), then features in Testing, each with how long it has waited; a needs-you run disappears once the feature is opened after it began waiting (`feature_views`, DESIGN.md rule 4), as the board does today.
+
+### Pull requests (V2.12, V2.13)
+
+Ids: UUID v5 with the Teseo namespace: `pr:<project_id>:<number>` and `pr_event:<pull_request_id>:<kind>:<occurred_at>`, `occurred_at` as RFC 3339 UTC with seconds.
+
+Poll (in `teseo sync`, after events upload, at most every 5 minutes, skipped quietly with no GitHub token): for each project with `provider = 'github'`, list `GET /repos/{owner}/{repo}/pulls?state=all&sort=updated&direction=desc` until PRs older than 14 days, keeping PRs whose head branch had events in the last 14 days or that are open. For each PR whose `updated_at` changed since the stored row, read `/issues/{n}/timeline` (`ready_for_review`, `convert_to_draft`, `review_requested`, `reviewed`, `merged`, `closed`, `reopened`) and the head commit's check runs, and upsert `pull_requests` plus new `pr_events`. `checks_passed` is written when every check run has completed without failure (or there are none 10 minutes after the last push); `checks_failed` when one failed.
+
+A PR whose head branch has no feature yet goes through the V2.4 link rules (this catches cloud agents that never ran a hook). A PR found for a feature whose `title_generated` is still true renames it to the PR title and clears the flag.
+
+Review state (engine, from `pr_events` in order): `draft` → `open` → `waiting_for_review` (open, not draft, latest checks event is `checks_passed`) → `changes_requested` or `approved` → `merged` or `closed`. Review wait = from entering `waiting_for_review` to the first `approved`, `changes_requested`, `merged` or `closed` after it. A PR is a Waiting on you item while it is `waiting_for_review`, since `since` = when it got there.
+
+```ts
+type PrState = 'draft' | 'open' | 'waiting_for_review' | 'changes_requested' | 'approved' | 'merged' | 'closed';
+type PrSummary = {
+  id: string; featureId: string | null; projectId: string; number: number; title: string; url: string;
+  state: PrState; stateSince: string; reviewWaitMs: number | null; checks: 'passed' | 'failed' | 'pending' | null;
+};
+derivePullRequests(inputs: TimelineInputs, now: string): PrSummary[];
+```
+
+Reviewing is a focus time state, from `review_sessions` exactly as Testing comes from `testing_sessions`; `TimeState` gains `reviewing`, and it counts as focus in the Week metrics (docs: `teseo-metrics`).
+
+### Tokens (V2.15, V2.16)
+
+Claude Code: hooks never parse transcripts. `Stop`, `SubagentStop` and `SessionEnd` add `{session_id, agent_id, path}` to `transcripts.json` next to the queue; `teseo sync` reads each file from its saved byte offset (`transcript-offsets.json`), counts each assistant message once by `message.id` (Claude Code writes one line per content block, each repeating the usage), sums `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` per model, and queues one `token_usage` row per (session, agent, model, read). Row id: UUID v5 `tokens:<session_id>:<agent_id or main>:<model>:<start offset>`. Lines it can't parse are skipped; the transcript format is not a stable API.
+
+Codex: `PostModelRequest` queues one row per request from `token_usage`, id UUID v4 made at hook time. Capture a real payload (or read the hook's source in `openai/codex`) before naming its fields, and add it as a fixture.
+
+Token rows go in their own outbox (`token-queue.jsonl`) and upload after events. Hidden and ignored projects drop their rows like events.
+
+Engine: `tokenTotals(inputs, { from, to })` returns totals by run key, feature id and day (input, output, cache read, cache write, total), and `estimateCost(totals, model)` uses a dated price table in `apps/app/src/timeline/prices.ts` (USD per million tokens per model family, with cache read and write rates). A model with no price shows tokens only.
+
+### Waves and merge order, phases 2 to 4
+
+| Phase | CLI | Engine | UI |
+| --- | --- | --- | --- |
+| schema | V2.8 (merge 1st, this plan PR) | | |
+| 2 | V2.9 (2nd) | V2.10 (3rd) | V2.11 (4th) |
+| 3 | V2.12 (5th) | V2.13 (6th) | V2.14 (7th) |
+| 4 | V2.15 (8th) | V2.16 (9th) | V2.17 (10th) |
+| check | V2.18 E2E and docs (11th) | | |
+
+Each lane is one thread that starts its next phase as soon as it opens the previous PR, branching from it if it needs the code. UI tasks build against the engine types above and can stub them until the engine PR merges.
+
+## Phase 2: Agents and outcomes
+
+### [x] V2.8 Migration for phases 2 to 4
+
+- **Goal:** the schema in the contract above, so no lane waits on the database.
+- **Acceptance:** one additive migration; new tables with RLS, grants, publication; `sync-config.yaml` and `apps/app/src/db/schema.ts` updated; local stack resets cleanly and `npm run test:e2e` passes.
+- **Depends on:** none. **Scope:** `db`. **Size:** S.
+
+### [ ] V2.9 CLI: outcome hooks and git markers
+
+- **Goal:** every way an agent turn ends, and the agent's own tasks, reach Teseo.
+- **Context:** contract "Hook mapping"; `cli/src/event.rs`, `cli/src/install.rs`.
+- **Acceptance:** kinds, detail codes, `label` and `in_flight` as in the hook mapping; `teseo install-hooks` registers `StopFailure`, `Interrupt`, `TaskCreated`, `TaskCompleted`, `CwdChanged` for Claude Code and `Interrupt` for Codex (diff and confirm as today); PostToolUse matches `git commit`, `git push`, `gh pr create` in the command and stores only the kind; labels are single-line, trimmed to 120 chars, and only from `task_subject`; uploads send `label` and `in_flight`; hooks exit 0 on anything unexpected; unit tests with real payload fixtures for each new hook.
+- **Depends on:** V2.8 merged and promoted before the new CLI is installed. **Scope:** `cli`. **Size:** M.
+
+### [ ] V2.10 Engine: agent runs, live state, outcomes and Waiting on you
+
+- **Goal:** the app can answer "did the agent finish, and what is waiting on me?"
+- **Context:** contract "Agent runs"; `apps/app/src/timeline/linkSessions.ts` (piece keys), `apps/app/src/features/board/agents.ts` (the interim board rule this replaces).
+- **Acceptance:** `deriveAgentRuns` and `waitingOnYou` with the types and rules above, pure and tested (each live state, each outcome, subagents, background tasks in flight, Codex interrupt); `agent_failed` and `agent_interrupted` end working time in `deriveTimeline`; per-day metrics: runs by outcome, subagent runs by type with total run time, agent waiting time per project; `TimelineInputs` events carry `tool`, `model`, `agent_id`, `agent_type`, `detail`, `label`, `in_flight`, `machine_id`, `worktree_path`; existing tests still pass.
+- **Depends on:** none to build. **Scope:** `app`. **Size:** M.
+
+### [ ] V2.11 UI: Agents tab, Waiting on you and agent runs
+
+- **Goal:** Steven sees every live agent and what needs him, on the phone and the web.
+- **Context:** [Teseo v2 UX mockups](https://claude.ai/artifact/1ovWGJfp3LdykT3GTDBMny): Agents tab, Board "Waiting on you", Feature detail "Agent runs".
+- **Acceptance:** an Agents tab (nav order Board, Agents, Today, Week; badge with the needs-you count) with live runs grouped by project: feature or "Unassigned in <project>" with Assign, tool, branch or worktree, state and time in state, running subagents, machine; a "Closed today" outcome summary; the board's Waiting on you section (agents and Testing, PRs once V2.13 lands) linking to each feature; Feature detail lists agent runs with outcome, duration, subagents and the agent's task labels as progress; Today and Week show runs by outcome; the queries load the new event columns; board agent status moves to the engine; light and dark, phone and web screenshots in the PR.
+- **Depends on:** V2.10 (types from the contract to start). **Scope:** `app`. **Size:** L.
+
+## Phase 3: Pull requests
+
+### [ ] V2.12 CLI: GitHub PR poller in `teseo sync`
+
+- **Goal:** PRs for Steven's branches, including ones cloud agents opened, reach Teseo with their history.
+- **Context:** contract "Pull requests"; `cli/src/sync.rs`, `cli/src/link.rs`, `cli/src/rest.rs`.
+- **Acceptance:** GitHub token from `gh auth token` when `gh` is installed, else `teseo login --github` saves a fine-grained read-only token in the config (file mode 600); the poll rules, ids and events above; PRs on branches without a feature create one through the V2.4 rules; generated titles take the PR title; skips quietly without a token or network, never fails `teseo sync` for a GitHub error; GitHub calls behind a trait with recorded fixtures in tests; checked once against a real repo.
+- **Depends on:** V2.8; V2.9 merged first (same sync code). **Scope:** `cli`. **Size:** M.
+
+### [ ] V2.13 Engine: PR review state, review wait and Reviewing
+
+- **Goal:** the app knows which PRs wait on Steven and for how long.
+- **Context:** contract "Pull requests"; `apps/app/src/timeline/deriveTimeline.ts` (testing sessions), `metrics.ts`.
+- **Acceptance:** `derivePullRequests` with the types and rules above; PR items in `waitingOnYou`; `TimeState` gains `reviewing` from `review_sessions` and `set_range` overrides, counted as focus; metrics: PRs opened and merged per day and week, median review wait, runs delivered (their feature has a merged PR); tests for each state and for review wait.
+- **Depends on:** V2.10. **Scope:** `app`. **Size:** M.
+
+### [ ] V2.14 UI: PR badges, PR section and Reviewing
+
+- **Goal:** PRs show up where Steven decides what to do next.
+- **Context:** mockups: Board PR badges and Waiting on you, Feature detail "Pull requests".
+- **Acceptance:** board cards show a PR badge (draft, review, changes, approved, merged); Feature detail lists PRs with their state path, review wait, "Open on GitHub" and "Start reviewing" / "Stop reviewing" (a `review_sessions` row); PR items in Waiting on you; when a PR merges and the feature isn't Done, the feature offers "Mark done" with one tap (it stays put if Steven is testing); Today shows Reviewing stretches; Week shows PRs opened, merged and median review wait; screenshots in the PR.
+- **Depends on:** V2.11, V2.13. **Scope:** `app`. **Size:** M.
+
+## Phase 4: Tokens
+
+### [ ] V2.15 CLI: token capture
+
+- **Goal:** token counts for every session and subagent, without storing any text.
+- **Context:** contract "Tokens"; `cli/src/queue.rs`, `cli/src/sync.rs`.
+- **Acceptance:** transcript paths recorded by hooks and read by `teseo sync` from saved offsets, counted once per message id; Codex `PostModelRequest` hook (registered by `install-hooks`) queues a row per request, with a real payload fixture; separate token outbox uploaded after events, with deterministic ids so a retry writes nothing new; a hook still does no file parsing; tests with transcript fixtures (repeated usage lines, unknown lines, a subagent transcript, a file that grew between syncs).
+- **Depends on:** V2.8; V2.12 merged first (same sync code). **Scope:** `cli`. **Size:** M.
+
+### [ ] V2.16 Engine: token totals and price table
+
+- **Goal:** tokens per run, feature and day, with an estimated API-price cost.
+- **Context:** contract "Tokens"; spec "Tokens" and open question 6.
+- **Acceptance:** `tokenTotals` and `estimateCost`; `prices.ts` with current list prices for the Claude and OpenAI models Steven uses, dated and sourced in a comment; unknown models show tokens only; `AgentRun` gains `tokens`; metrics: tokens per day and feature split input, output and cache; tests.
+- **Depends on:** V2.10. **Scope:** `app`. **Size:** S.
+
+### [ ] V2.17 UI: tokens on Agents, Feature detail, Today and Week
+
+- **Goal:** Steven sees what each feature and day cost in tokens.
+- **Context:** mockups: Agents rows ("41k tokens"), Feature detail tokens tile and per-run tokens.
+- **Acceptance:** token counts on agent rows, feature runs and the Feature detail summary; Today and Week show tokens split input, output and cache, with the dollar figure labelled "API-price equivalent" as secondary text; screenshots in the PR.
+- **Depends on:** V2.11, V2.16. **Scope:** `app`. **Size:** S.
+
+### [ ] V2.18 End-to-end check and docs
+
+- **Goal:** prove phases 2 to 4 end to end.
+- **Acceptance:** E2E tests feed `StopFailure` and `TaskCreated` hook input through the CLI and see the outcome and task on the Agents tab and Feature detail; a seeded PR row with events shows as waiting for review in Waiting on you; seeded token rows show on Feature detail; `README.md`, CLI help and this file updated.
+- **Depends on:** V2.11, V2.14, V2.17. **Scope:** `e2e`. **Size:** S.
+
 ## Later phases
 
-Phase 1 follow-ups: hide a project from the app, and mark auto-created projects in the project picker.
-
-Phases 2 (agents and outcomes), 3 (pull requests), 4 (tokens), 5 (epics and tasks, with the active-epic rule) and 6 (connect the dots) get their task lists here before work starts. See the spec for scope.
+Phase 5 (epics and tasks, with the active-epic rule), phase 6 (connect the dots) and personal GitLab merge requests get their task lists here before work starts. See the spec for scope.
