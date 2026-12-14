@@ -4,7 +4,9 @@
  * needs its history. Overrides that reassign a session have no range and always load.
  */
 export const TIMELINE_EVENTS_SQL = `
-  SELECT id, kind, session_id, repo_path, branch, occurred_at, repo_key, agent_id, machine, machine_id FROM agent_events
+  SELECT id, kind, session_id, repo_path, branch, occurred_at, repo_key, agent_id, machine, machine_id,
+    tool, model, agent_type, detail, label, in_flight, worktree_path
+  FROM agent_events
   WHERE occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at`;
 export const TIMELINE_FEATURES_SQL = `
   SELECT id, project_id, title, slug, stage, repo_path, branch, stage_changed_at FROM features`;
@@ -20,3 +22,6 @@ export const TIMELINE_OVERRIDES_SQL = `
   SELECT id, kind, session_id, feature_id, state, starts_at, ends_at, created_at
   FROM timeline_overrides
   WHERE kind = 'reassign_session' OR (starts_at <= ? AND ends_at >= ?)`;
+
+/** When each feature was last opened on this device (id is the feature id). */
+export const FEATURE_VIEWS_SQL = `SELECT id, seen_at FROM feature_views`;

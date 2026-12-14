@@ -36,7 +36,12 @@ export const LOOKBACK_MS = 3 * 60 * 60 * 1000;
 
 export type FeatureInfo = FeatureRow & { title: string | null };
 export type ProjectInfo = ProjectRow & { name: string | null };
-export type Inputs = Omit<TimelineInputs, 'features' | 'projects'> & { features: FeatureInfo[]; projects: ProjectInfo[] };
+export type Inputs = Omit<TimelineInputs, 'events' | 'features' | 'projects'> & {
+  /** With the v2 columns agent runs read (tool, model, detail, label, in_flight, ...). */
+  events: EventRow[];
+  features: FeatureInfo[];
+  projects: ProjectInfo[];
+};
 
 /**
  * Engine inputs for [fromMs, toMs], from the local database, recomputed when any of

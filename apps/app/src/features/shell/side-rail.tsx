@@ -6,21 +6,24 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Project } from '@/db/schema';
 import { PROJECTS_SQL } from '@/features/board/queries';
+import { useNeedsYouCount } from '@/features/agents/provider';
 import { radius, spacing, type, useColors } from '@/theme';
 
 import { useOpenCapture } from './capture';
+import { Badge } from './badge';
 import { Icon } from './icon';
 import { NAV_ITEMS } from './nav';
 
 export const SIDE_RAIL_WIDTH = 248;
 
-/** Wide widths (web, tablets): New idea, the three destinations, then the projects. */
+/** Wide widths (web, tablets): New idea, the four destinations, then the projects. */
 export function SideRail() {
   const colors = useColors();
   const openCapture = useOpenCapture();
   const pathname = usePathname();
   const { project } = useGlobalSearchParams<{ project?: string }>();
   const { data: projects } = useQuery<Project>(PROJECTS_SQL);
+  const needsYou = useNeedsYouCount();
   // Mirrors the board: with no project chosen it shows the most recent one.
   const boardProject = project ?? projects.at(-1)?.id;
 
@@ -43,7 +46,7 @@ export function SideRail() {
       <View accessibilityRole="tablist" style={styles.group}>
         {NAV_ITEMS.map((item) => (
           <TabTrigger key={item.name} name={item.name} asChild>
-            <RailItem label={item.label} icon={item.icon} />
+            <RailItem label={item.label} icon={item.icon} badge={item.name === 'agents' ? needsYou : 0} />
           </TabTrigger>
         ))}
       </View>
@@ -82,18 +85,20 @@ export function SideRail() {
   );
 }
 
-type RailItemProps = Omit<TabTriggerSlotProps, 'ref'> & { label: string; icon: AndroidSymbol };
+type RailItemProps = Omit<TabTriggerSlotProps, 'ref'> & { label: string; icon: AndroidSymbol; badge: number };
 
-function RailItem({ label, icon, isFocused, ...props }: RailItemProps) {
+function RailItem({ label, icon, badge, isFocused, ...props }: RailItemProps) {
   const colors = useColors();
   return (
     <Pressable
       {...props}
       accessibilityRole="tab"
       accessibilityState={{ selected: isFocused }}
+      accessibilityLabel={badge ? `${label}, ${badge} need${badge === 1 ? 's' : ''} you` : undefined}
       style={[styles.item, isFocused && { backgroundColor: colors.courseTint }]}>
       <Icon name={icon} color={isFocused ? colors.ink : colors.ink2} />
-      <Text style={[type.label, { color: isFocused ? colors.ink : colors.ink2 }]}>{label}</Text>
+      <Text style={[type.label, styles.itemLabel, { color: isFocused ? colors.ink : colors.ink2 }]}>{label}</Text>
+      {badge ? <Badge count={badge} /> : null}
     </Pressable>
   );
 }

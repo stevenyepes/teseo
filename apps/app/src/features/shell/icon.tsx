@@ -3,6 +3,12 @@ import { type AndroidSymbol, type SFSymbol, SymbolView } from 'expo-symbols';
 /** Material Symbols name (Android, web) with its SF Symbols counterpart (iOS). */
 const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
   view_kanban: 'rectangle.split.3x1',
+  smart_toy: 'cpu',
+  error: 'exclamationmark.circle',
+  science: 'testtube.2',
+  merge: 'arrow.triangle.merge',
+  check_circle: 'checkmark.circle',
+  radio_button_unchecked: 'circle',
   route: 'point.topleft.down.to.point.bottomright.curvepath',
   calendar_view_week: 'calendar',
   add: 'plus',

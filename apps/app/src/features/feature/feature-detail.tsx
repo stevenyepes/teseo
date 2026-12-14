@@ -14,7 +14,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Stage } from '@/db/schema';
-import { type AgentSessionRow, agentLine, summarizeAgents } from '@/features/board/agents';
+import { AgentRunsSection } from '@/features/agents/feature-runs';
+import { type AgentStatus, agentLine, summarizeRuns } from '@/features/board/agents';
 import { Course } from '@/features/board/course';
 import { STAGE_LABELS } from '@/features/board/stages';
 import { NeedsYouPill } from '@/features/board/stage-list';
@@ -29,14 +30,12 @@ import { Field } from './field';
 import { BranchesSection, MergeSection, NameMeCard } from './auto-link';
 import { type FeatureEdits, markSeen, moveTo, setProjectRepoName, updateFeature } from './actions';
 import { type LinkHint, linkHint } from './link-hint';
-import { FEATURE_AGENTS_SQL, FEATURE_SQL, type FeatureDetailRow } from './queries';
-import { formatHours, formatLeadHours } from './totals';
-import { useFeatureTotals } from './use-totals';
+import { FEATURE_SQL, type FeatureDetailRow } from './queries';
+import { type FeatureTotals, formatHours, formatLeadHours } from './totals';
+import { useFeatureWork } from './use-totals';
 
 /** Readable line length on wide screens. */
 const MAX_WIDTH = 720;
-/** Agent sessions older than this are not shown as live. */
-const AGENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type Props = { id: string };
 
@@ -49,6 +48,11 @@ export function FeatureDetail({ id }: Props) {
   const feature = data[0];
   // The board's "Name me" pill opens the feature with ?rename=1 to focus the name field.
   const { rename } = useLocalSearchParams<{ rename?: string }>();
+  const work = useFeatureWork(id, feature?.created_at ?? null, now);
+  const agent = useMemo(
+    () => summarizeRuns(work.runs, new Map([[id, work.seenAt]])).get(id),
+    [work.runs, work.seenAt, id],
+  );
 
   // Opening the feature clears its "Needs you" highlight (DESIGN.md rule 4).
   useFocusEffect(
@@ -99,9 +103,10 @@ export function FeatureDetail({ id }: Props) {
         {feature.title_generated ? (
           <NameMeCard key={`name-${feature.id}`} feature={feature} autoFocus={rename === '1'} />
         ) : null}
-        <StageSection feature={feature} now={now} />
-        <TotalsSection feature={feature} now={now} />
+        <StageSection feature={feature} agent={agent} now={now} />
+        <TotalsSection feature={feature} totals={work.totals} />
         <BranchesSection feature={feature} />
+        <AgentRunsSection runs={work.runs} featureId={feature.id} now={now} />
         <MergeSection key={`merge-${feature.id}`} feature={feature} now={now} />
         {/* Remount on another feature so the draft never leaks between them. */}
         <DetailsSection key={feature.id} feature={feature} />
@@ -110,14 +115,11 @@ export function FeatureDetail({ id }: Props) {
   );
 }
 
-function StageSection({ feature, now }: { feature: FeatureDetailRow; now: number }) {
+function StageSection({ feature, agent, now }: { feature: FeatureDetailRow; agent: AgentStatus | undefined; now: number }) {
   const colors = useColors();
   const stage = feature.stage as Stage;
   const [finishing, setFinishing] = useState(false);
   const [doneRef, setDoneRef] = useState('');
-  const cutoff = new Date(now - AGENT_WINDOW_MS).toISOString();
-  const { data: sessions } = useQuery<AgentSessionRow>(FEATURE_AGENTS_SQL, [feature.id, cutoff]);
-  const agent = useMemo(() => summarizeAgents(sessions).get(feature.id), [sessions, feature.id]);
 
   const onCourse = (to: Stage) => {
     if (to === 'done') setFinishing(true);
@@ -187,9 +189,8 @@ function StageSection({ feature, now }: { feature: FeatureDetailRow; now: number
 
 type TotalRow = { label: string; value: string; line?: keyof typeof stateLine };
 
-function TotalsSection({ feature, now }: { feature: FeatureDetailRow; now: number }) {
+function TotalsSection({ feature, totals }: { feature: FeatureDetailRow; totals: FeatureTotals }) {
   const colors = useColors();
-  const totals = useFeatureTotals(feature.id, feature.created_at, now);
   const hint = linkHint({
     stage: feature.stage as Stage,
     title: feature.title,

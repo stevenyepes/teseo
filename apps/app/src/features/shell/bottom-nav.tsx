@@ -4,21 +4,24 @@ import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useNeedsYouCount } from '@/features/agents/provider';
 import { radius, spacing, type, useColors } from '@/theme';
 
 import { useOpenCapture } from './capture';
 import { useFabHidden } from './fab-scroll';
 import { FAB_HEIGHT, FAB_MARGIN } from './fab-visibility';
+import { Badge } from './badge';
 import { Icon } from './icon';
 import { NAV_ITEMS } from './nav';
 
 /** Material 3 navigation bar height, without the gesture area. */
 export const BOTTOM_NAV_HEIGHT = 80;
 
-/** Compact widths (Android, narrow web): Board, Today, Week along the bottom. */
+/** Compact widths (Android, narrow web): Board, Agents, Today, Week along the bottom. */
 export function BottomNav() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const needsYou = useNeedsYouCount();
 
   return (
     <View
@@ -34,26 +37,27 @@ export function BottomNav() {
       ]}>
       {NAV_ITEMS.map((item) => (
         <TabTrigger key={item.name} name={item.name} asChild>
-          <BarItem label={item.label} icon={item.icon} />
+          <BarItem label={item.label} icon={item.icon} badge={item.name === 'agents' ? needsYou : 0} />
         </TabTrigger>
       ))}
     </View>
   );
 }
 
-type BarItemProps = Omit<TabTriggerSlotProps, 'ref'> & { label: string; icon: AndroidSymbol };
+type BarItemProps = Omit<TabTriggerSlotProps, 'ref'> & { label: string; icon: AndroidSymbol; badge: number };
 
-function BarItem({ label, icon, isFocused, ...props }: BarItemProps) {
+function BarItem({ label, icon, badge, isFocused, ...props }: BarItemProps) {
   const colors = useColors();
   return (
     <Pressable
       {...props}
       accessibilityRole="tab"
       accessibilityState={{ selected: isFocused }}
-      accessibilityLabel={label}
+      accessibilityLabel={badge ? `${label}, ${badge} need${badge === 1 ? 's' : ''} you` : label}
       style={styles.item}>
       <View style={[styles.indicator, isFocused && { backgroundColor: colors.courseTint }]}>
         <Icon name={icon} color={isFocused ? colors.ink : colors.ink2} />
+        {badge ? <Badge count={badge} style={styles.badge} /> : null}
       </View>
       <Text style={[type.label, { color: isFocused ? colors.ink : colors.ink2 }]}>{label}</Text>
     </Pressable>
@@ -122,6 +126,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  badge: { position: 'absolute', top: 0, right: 10 },
   fabWrap: {
     position: 'absolute',
     right: spacing.md,

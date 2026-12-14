@@ -31,32 +31,3 @@ export type BoardRow = {
   /** First `feature_branches` branch of the feature, if any. */
   link_branch?: string | null;
 };
-
-/**
- * Joins an agent event `e` to a feature `f` it belongs to, by the interim rule: the event's
- * feature id, a `teseo start` link (repo path and branch), or a `feature_branches` row for
- * the event's repo (by `projects.repo_key`) and branch. The timeline engine owns the full rules.
- */
-export const EVENT_FEATURE_JOIN = `
-  f.id = e.feature_id
-  OR (e.feature_id IS NULL AND f.repo_path IS NOT NULL AND f.branch IS NOT NULL
-      AND e.repo_path = f.repo_path AND e.branch = f.branch)
-  OR (e.feature_id IS NULL AND e.repo_key IS NOT NULL AND e.branch IS NOT NULL AND EXISTS (
-      SELECT 1 FROM feature_branches fb JOIN projects p ON p.id = fb.project_id
-      WHERE fb.feature_id = f.id AND fb.branch = e.branch AND p.repo_key = e.repo_key))`;
-
-/**
- * Latest event of each agent session linked to a feature of the project, since `cutoff`.
- * A session links by EVENT_FEATURE_JOIN.
- * The timeline engine (T2.1) replaces this interim rule.
- */
-export const AGENTS_SQL = `
-  SELECT feature_id, session_id, tool, kind, occurred_at,
-    (SELECT v.seen_at FROM feature_views v WHERE v.id = feature_id) AS seen_at
-  FROM (
-    SELECT f.id AS feature_id, e.session_id, e.tool, e.kind, e.occurred_at,
-      ROW_NUMBER() OVER (PARTITION BY f.id, e.session_id ORDER BY e.occurred_at DESC) AS rn
-    FROM agent_events e
-    JOIN features f ON ${EVENT_FEATURE_JOIN}
-    WHERE f.project_id = ? AND f.stage != 'done' AND e.occurred_at >= ?
-  ) WHERE rn = 1`;

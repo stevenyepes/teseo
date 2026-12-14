@@ -281,7 +281,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** `deriveAgentRuns` and `waitingOnYou` with the types and rules above, pure and tested (each live state, each outcome, subagents, background tasks in flight, Codex interrupt); `agent_failed` and `agent_interrupted` end working time in `deriveTimeline`; per-day metrics: runs by outcome, subagent runs by type with total run time, agent waiting time per project; `TimelineInputs` events carry `tool`, `model`, `agent_id`, `agent_type`, `detail`, `label`, `in_flight`, `machine_id`, `worktree_path`; existing tests still pass.
 - **Depends on:** none to build. **Scope:** `app`. **Size:** M.
 
-### [ ] V2.11 UI: Agents tab, Waiting on you and agent runs
+### [x] V2.11 UI: Agents tab, Waiting on you and agent runs
 
 - **Goal:** Steven sees every live agent and what needs him, on the phone and the web.
 - **Context:** [Teseo v2 UX mockups](https://claude.ai/artifact/1ovWGJfp3LdykT3GTDBMny): Agents tab, Board "Waiting on you", Feature detail "Agent runs".

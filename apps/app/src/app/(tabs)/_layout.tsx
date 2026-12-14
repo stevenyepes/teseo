@@ -1,6 +1,7 @@
 import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 
+import { AgentsProvider } from '@/features/agents/provider';
 import { BottomNav, NewIdeaFab } from '@/features/shell/bottom-nav';
 import { FabScrollProvider } from '@/features/shell/fab-scroll';
 import { NAV_ITEMS, RAIL_BREAKPOINT } from '@/features/shell/nav';
@@ -16,6 +17,7 @@ export default function ShellLayout() {
   const wide = useWindowDimensions().width >= RAIL_BREAKPOINT;
 
   return (
+    <AgentsProvider>
     <FabScrollProvider>
       <Tabs
         style={[
@@ -34,6 +36,7 @@ export default function ShellLayout() {
         {wide ? null : <NewIdeaFab />}
       </Tabs>
     </FabScrollProvider>
+    </AgentsProvider>
   );
 }
 

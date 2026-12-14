@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { RunsSummary } from '@/features/agents/runs-summary';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, isDay, localDay } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -75,6 +76,7 @@ export function TodayScreen() {
       </HeaderBand>
       <View style={styles.container}>
         <Summary view={view} />
+        <RunsSummary metrics={view.agents} />
         {view.stretches.length > 0 ? (
           <Section
             title="Route"
