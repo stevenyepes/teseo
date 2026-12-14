@@ -17,6 +17,7 @@ import type {
   SessionLinks,
   StageChangeRow,
   TestingSessionRow,
+  TokenUsageRow,
 } from './types';
 
 /** One stretch of a single state. `end` is exclusive. */
@@ -43,6 +44,8 @@ export type TimelineInputs = {
   pullRequests?: readonly PullRequestRow[];
   prEvents?: readonly PrEventRow[];
   reviewSessions?: readonly ReviewSessionRow[];
+  /** v2 `token_usage` rows (V2.16); empty until the app loads them. */
+  tokenUsage?: readonly TokenUsageRow[];
 };
 
 export type TimelineOptions = {
