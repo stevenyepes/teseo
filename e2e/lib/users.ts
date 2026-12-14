@@ -87,5 +87,8 @@ export async function cleanup(target: Target, user: TestUser) {
     .delete()
     .like('session_id', `${SESSION_PREFIX}%`);
   if (events.error) throw new Error(`cleaning agent events: ${events.error.message}`);
+  // Pull requests go with their project; token rows only belong to a session.
+  const tokens = await supabase.from('token_usage').delete().like('session_id', `${SESSION_PREFIX}%`);
+  if (tokens.error) throw new Error(`cleaning token usage: ${tokens.error.message}`);
   await supabase.auth.signOut();
 }
