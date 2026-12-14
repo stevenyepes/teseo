@@ -13,6 +13,7 @@ mod prs;
 mod queue;
 mod rest;
 mod sync;
+mod tokens;
 mod workspace;
 
 use std::io::{BufRead, IsTerminal, Read, Write};
@@ -169,9 +170,23 @@ fn run(command: Command) -> Result<()> {
                 .ok()
                 .map(|m| m.id);
             let paths = queue::Paths::from_env()?;
+            paths.ensure_dir()?;
             let mut upload = false;
             for mut event in events {
                 event.machine_id = machine_id;
+                // A Codex model request is a token row, not an event.
+                if event.kind == tokens::MODEL_REQUEST {
+                    if let Some(row) = tokens::codex_row(&json, &event) {
+                        queue::append_line(&paths.token_queue, &row)?;
+                    }
+                    continue;
+                }
+                // Claude Code transcripts are read by `teseo sync`, never by the hook.
+                if matches!(tool, HookTool::ClaudeCode)
+                    && let Some(transcript) = tokens::transcript_ref(&json, &event)
+                {
+                    queue::append_line(&paths.transcripts, &transcript)?;
+                }
                 // Tool calls are frequent: keep one `agent_active` per session per window,
                 // whichever agent sent it. Git markers are never throttled.
                 if event.kind == "agent_active"
@@ -448,12 +463,18 @@ fn sync_command() -> Result<()> {
     for skipped in &prs.skipped {
         eprintln!("teseo: pull requests skipped for {skipped}");
     }
+    if report.tokens.uploaded > 0 {
+        println!("Uploaded {} token counts.", report.tokens.uploaded);
+    }
+    if let Some(err) = &report.token_error {
+        eprintln!("teseo: token counts stay queued: {err}");
+    }
     if let Some(err) = &report.pull_request_error {
         eprintln!("teseo: pull requests not polled: {err}");
     }
-    if report.uploaded == 0 && prs.pull_requests == 0 {
+    if report.uploaded == 0 && prs.pull_requests == 0 && report.tokens.uploaded == 0 {
         println!("Nothing to sync.");
-    } else {
+    } else if report.uploaded > 0 {
         let plural = if report.uploaded == 1 { "" } else { "s" };
         println!("Uploaded {} event{plural}.", report.uploaded);
     }

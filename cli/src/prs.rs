@@ -1015,6 +1015,27 @@ mod tests {
         assert!(report.skipped.is_empty(), "{:?}", report.skipped);
     }
 
+    /// The same, writing to the Supabase that `teseo login` points at (`TESEO_CONFIG`), which
+    /// must already have the repo's project (run `teseo sync` from the repo first).
+    #[test]
+    #[ignore = "needs gh signed in, a signed-in teseo config and network"]
+    fn real_repo_into_supabase() {
+        let path = crate::config::config_path().unwrap();
+        let mut config = crate::config::load(&path).unwrap().expect("signed in");
+        let token = crate::auth::access_token(&path, &mut config).unwrap();
+        let mut rest = crate::rest::Rest::new(&config, token);
+        for _ in 0..2 {
+            let report = poll(
+                &mut rest,
+                &mut GhCli,
+                &config.user_id,
+                OffsetDateTime::now_utc(),
+            );
+            println!("{report:#?}");
+            assert!(report.unwrap().skipped.is_empty());
+        }
+    }
+
     #[test]
     fn feature_titles_drop_conventional_prefixes() {
         for (pr, feature) in [

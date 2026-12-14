@@ -316,12 +316,13 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 
 ## Phase 4: Tokens
 
-### [ ] V2.15 CLI: token capture
+### [x] V2.15 CLI: token capture
 
 - **Goal:** token counts for every session and subagent, without storing any text.
 - **Context:** contract "Tokens"; `cli/src/queue.rs`, `cli/src/sync.rs`.
 - **Acceptance:** transcript paths recorded by hooks and read by `teseo sync` from saved offsets, counted once per message id; Codex `PostModelRequest` hook (registered by `install-hooks`) queues a row per request, with a real payload fixture; separate token outbox uploaded after events, with deterministic ids so a retry writes nothing new; a hook still does no file parsing; tests with transcript fixtures (repeated usage lines, unknown lines, a subagent transcript, a file that grew between syncs).
 - **Depends on:** V2.8; V2.12 merged first (same sync code). **Scope:** `cli`. **Size:** M.
+- **Built (PR for V2.15):** `cli/src/tokens.rs`. File names: `events.transcripts.jsonl` (append-only under a file lock rather than one `transcripts.json`, so concurrent hooks can't lose a line), `events.transcripts.offsets.json`, `events.tokens.jsonl` and `events.tokens.outbox.jsonl`, all next to the queue. Repeated lines of one message keep the largest of each count; a message split across two reads counts once (the offsets file keeps the last message id). Codex rows store `input_tokens - cached_input_tokens` as input and `cached_input_tokens` as cache reads (the engine prices input as uncached), `cache_write_input_tokens` as cache writes, output as sent (it includes reasoning). Transcripts fully read and untouched for 7 days are forgotten. Checked against the local stack: events with the V2.9 columns, token rows and PR rows all upload.
 
 ### [ ] V2.16 Engine: token totals and price table
 
