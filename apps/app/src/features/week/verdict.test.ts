@@ -12,6 +12,7 @@ function level(n: FlightLevel, trackedHours: number, finishedPerFocusHour: numbe
     focusHours: trackedHours / 2,
     discoveryHours: 0,
     testingHours: 0,
+    reviewingHours: 0,
     steeringHours: 0,
     waitingHours: 0,
     waitingShare: null,

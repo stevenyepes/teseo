@@ -16,12 +16,13 @@ export type MetricsOptions = TimelineOptions & {
 
 /** Attention totals for a span of time. Hours are unrounded; screens round. */
 export type AttentionTotals = {
-  /** Discovery, Testing, Steering and Waiting together. Away is not tracked time. */
+  /** Discovery, Testing, Reviewing, Steering and Waiting together. Away is not tracked time. */
   trackedHours: number;
-  /** Discovery plus Testing. */
+  /** Discovery, Testing and Reviewing. */
   focusHours: number;
   discoveryHours: number;
   testingHours: number;
+  reviewingHours: number;
   steeringHours: number;
   waitingHours: number;
   /** Waiting over tracked time, 0 to 1, or null with no tracked time. */
@@ -69,7 +70,7 @@ export type WeekMetrics = Metrics & {
 
 const SLOT = minutes(15);
 const HOUR = minutes(60);
-const TRACKED: readonly TimeState[] = ['discovery', 'testing', 'steering', 'waiting'];
+const TRACKED: readonly TimeState[] = ['discovery', 'testing', 'reviewing', 'steering', 'waiting'];
 
 type StateMs = Record<TimeState, number>;
 
@@ -117,7 +118,7 @@ function daySlots(day: string, inputs: TimelineInputs, options: MetricsOptions):
   const slots: Slot[] = [];
   for (let start = bounds.start; start < bounds.end; start += SLOT) {
     const end = Math.min(start + SLOT, bounds.end);
-    const ms: StateMs = { discovery: 0, testing: 0, steering: 0, waiting: 0, away: 0 };
+    const ms: StateMs = { discovery: 0, testing: 0, reviewing: 0, steering: 0, waiting: 0, away: 0 };
     const featureMs = new Map<string, number>();
     const inFlight = new Set<string>();
 
@@ -247,7 +248,7 @@ export function featureAttention(
   inputs: TimelineInputs,
   options: MetricsOptions = {},
 ): AttentionTotals {
-  const ms: StateMs = { discovery: 0, testing: 0, steering: 0, waiting: 0, away: 0 };
+  const ms: StateMs = { discovery: 0, testing: 0, reviewing: 0, steering: 0, waiting: 0, away: 0 };
   let missedMs = 0;
   for (const day of days) {
     const derived = deriveDay(day, inputs, options);
@@ -265,14 +266,16 @@ function attention(slots: Pick<Slot, 'ms' | 'missedMs'>[]): AttentionTotals {
   const total = (state: TimeState) => slots.reduce((sum, s) => sum + s.ms[state], 0) / HOUR;
   const discoveryHours = total('discovery');
   const testingHours = total('testing');
+  const reviewingHours = total('reviewing');
   const steeringHours = total('steering');
   const waitingHours = total('waiting');
-  const trackedHours = discoveryHours + testingHours + steeringHours + waitingHours;
+  const trackedHours = discoveryHours + testingHours + reviewingHours + steeringHours + waitingHours;
   return {
     trackedHours,
-    focusHours: discoveryHours + testingHours,
+    focusHours: discoveryHours + testingHours + reviewingHours,
     discoveryHours,
     testingHours,
+    reviewingHours,
     steeringHours,
     waitingHours,
     waitingShare: trackedHours > 0 ? waitingHours / trackedHours : null,
