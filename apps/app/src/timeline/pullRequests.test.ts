@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { deriveAgentRuns, waitingOnYou } from './agents';
+import { deriveAgentRuns } from './agents';
+import { waitingOnYou } from './waiting';
 import { deriveTimeline, type TimelineInputs } from './deriveTimeline';
 import { dayMetrics } from './metrics';
 import { derivePullRequests, prMetrics } from './pullRequests';

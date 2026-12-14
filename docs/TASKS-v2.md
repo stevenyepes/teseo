@@ -248,6 +248,8 @@ Token rows go in their own outbox (`token-queue.jsonl`) and upload after events.
 
 Engine: `tokenTotals(inputs, { from, to })` returns totals by run key, feature id and day (input, output, cache read, cache write, total), and `estimateCost(totals, model)` uses a dated price table in `apps/app/src/timeline/prices.ts` (USD per million tokens per model family, with cache read and write rates). A model with no price shows tokens only.
 
+Details pinned down in V2.16: `TimelineInputs` gains `tokenUsage`. `tokenTotals(inputs, { from, to, timeZone })` returns `{ all, byRun, byFeature, byDay }` of `TokenCount` (`input`, `output`, `cacheRead`, `cacheWrite`, `total`, `costUsd`, `unpricedTokens`); a row's feature is its run's, else its main run's, else Unassigned (`null`). Each model is priced separately, and `costUsd` covers the priced models only (null when none is priced). `estimateCost(totals, model)` returns USD or null. `priceFor` matches the model id exactly after dropping a date, provider prefix, Bedrock version or `[1m]` tag, so a new model shows tokens only instead of a cousin's price. `input` means uncached input: the Codex capture (V2.15) subtracts cached tokens from OpenAI's `input_tokens`. `AgentRun.tokens` is `TokenCount | null`: a subagent's own tokens, a main run's including its subagents. `dayView` returns the day's tokens as `tokens`. `waitingOnYou` lives in `waiting.ts` (still exported from the engine's index) so the engine has no import cycles.
+
 ### Waves and merge order, phases 2 to 4
 
 | Phase | CLI | Engine | UI |
@@ -324,7 +326,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Depends on:** V2.8; V2.12 merged first (same sync code). **Scope:** `cli`. **Size:** M.
 - **Built (PR for V2.15):** `cli/src/tokens.rs`. File names: `events.transcripts.jsonl` (append-only under a file lock rather than one `transcripts.json`, so concurrent hooks can't lose a line), `events.transcripts.offsets.json`, `events.tokens.jsonl` and `events.tokens.outbox.jsonl`, all next to the queue. Repeated lines of one message keep the largest of each count; a message split across two reads counts once (the offsets file keeps the last message id). Codex rows store `input_tokens - cached_input_tokens` as input and `cached_input_tokens` as cache reads (the engine prices input as uncached), `cache_write_input_tokens` as cache writes, output as sent (it includes reasoning). Transcripts fully read and untouched for 7 days are forgotten. Checked against the local stack: events with the V2.9 columns, token rows and PR rows all upload.
 
-### [ ] V2.16 Engine: token totals and price table
+### [x] V2.16 Engine: token totals and price table
 
 - **Goal:** tokens per run, feature and day, with an estimated API-price cost.
 - **Context:** contract "Tokens"; spec "Tokens" and open question 6.

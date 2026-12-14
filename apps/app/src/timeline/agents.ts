@@ -2,8 +2,8 @@ import type { TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { linkWork } from './linkSessions';
 import { addDays } from './metrics';
 import { byTimeThenKind } from './order';
-import { derivePullRequests } from './pullRequests';
 import { localDayBounds, minutes, systemTimeZone, toIso, toMs } from './time';
+import { Acc, addTokenCounts, type TokenCount, tokenRunKey } from './tokenCount';
 import type { EventRow } from './types';
 
 /** What a run is doing now (contract "Agent runs", spec "Agent state, live"). */
@@ -46,6 +46,11 @@ export type AgentRun = {
   tasks: { id: string; label: string; done: boolean }[];
   /** Only on main runs. */
   subagents: AgentRun[];
+  /**
+   * Tokens from `token_usage` (V2.16), null with none. A main run's include its
+   * subagents'; a subagent's are its own.
+   */
+  tokens: TokenCount | null;
 };
 
 export type WaitingItem =
@@ -131,6 +136,15 @@ function buildRuns(inputs: TimelineInputs, now: number): (Builder & { subs: Buil
     bySession.set(e.session_id, list);
   }
 
+  const tokens = new Map<string, Acc>();
+  for (const row of inputs.tokenUsage ?? []) {
+    if (!row.session_id || !(toMs(row.occurred_at) <= now)) continue;
+    const key = tokenRunKey(row);
+    let acc = tokens.get(key);
+    if (!acc) tokens.set(key, (acc = new Acc()));
+    acc.add(row);
+  }
+
   const out: (Builder & { subs: Builder[] })[] = [];
   for (const [sessionId, list] of bySession) {
     list.sort((a, b) => byTimeThenKind(a, b) || a.id.localeCompare(b.id));
@@ -207,6 +221,10 @@ function buildRuns(inputs: TimelineInputs, now: number): (Builder & { subs: Buil
     for (const b of [main, ...main.subs]) describe(b, links);
     main.subs.sort((a, b) => a.run.startedAt.localeCompare(b.run.startedAt) || a.run.key.localeCompare(b.run.key));
     main.run.subagents = main.subs.map((s) => s.run);
+    for (const sub of main.run.subagents) sub.tokens = tokens.get(sub.key)?.count() ?? null;
+    const own = tokens.get(main.run.key)?.count();
+    const parts = [own, ...main.run.subagents.map((s) => s.tokens)].filter((t): t is TokenCount => !!t);
+    main.run.tokens = parts.length > 0 ? addTokenCounts(parts) : null;
     out.push(main);
   }
   return out.sort(
@@ -240,6 +258,7 @@ function builder(sessionId: string, agentId: string | null, first: TimedEvent): 
       inFlight: 0,
       tasks: [],
       subagents: [],
+      tokens: null,
     },
     events: [],
     own: agentId ? 'working' : 'finished_turn',
@@ -348,49 +367,6 @@ function describe(b: Builder, links: ReturnType<typeof linkWork>) {
     run.featureId = links.features.get(key) ?? null;
     run.projectId = links.projects.get(key) ?? null;
   }
-}
-
-/**
- * What waits on Steven: runs that need him (main runs and subagents), then pull requests
- * waiting for review (V2.13), then features in Testing; newest first within each group. A run that needs
- * him drops out once its feature was opened after it began waiting (`feature_views`,
- * DESIGN.md rule 4). Unassigned runs stay until answered.
- */
-export function waitingOnYou(runs: AgentRun[], inputs: TimelineInputs, now: string): WaitingItem[] {
-  const nowMs = toMs(now);
-  const seen = new Map((inputs.featureViews ?? []).map((v) => [v.id, toMs(v.seen_at)]));
-  const agents: WaitingItem[] = [];
-  for (const run of runs.flatMap((r) => [r, ...r.subagents])) {
-    if (run.state !== 'needs_you' || toMs(run.stateSince) > nowMs) continue;
-    if (run.featureId && (seen.get(run.featureId) ?? -Infinity) >= toMs(run.stateSince)) continue;
-    agents.push({
-      kind: 'agent',
-      runKey: run.key,
-      featureId: run.featureId,
-      projectId: run.projectId,
-      since: run.stateSince,
-      detail: run.detail,
-    });
-  }
-
-  const prs: WaitingItem[] = derivePullRequests(inputs, now)
-    .filter((pr) => pr.state === 'waiting_for_review')
-    .map((pr) => ({ kind: 'pr', pullRequestId: pr.id, featureId: pr.featureId, since: pr.stateSince }));
-
-  const testing: WaitingItem[] = [];
-  for (const f of inputs.features) {
-    if (f.stage !== 'testing') continue;
-    const moved = inputs.stageChanges
-      .filter((c) => c.feature_id === f.id && c.to_stage === 'testing')
-      .map((c) => c.changed_at ?? '')
-      .sort()
-      .pop();
-    const since = moved || f.stage_changed_at;
-    if (since) testing.push({ kind: 'testing', featureId: f.id, since });
-  }
-
-  const newestFirst = (a: WaitingItem, b: WaitingItem) => b.since.localeCompare(a.since);
-  return [...agents.sort(newestFirst), ...prs.sort(newestFirst), ...testing.sort(newestFirst)];
 }
 
 export type AgentMetrics = {
