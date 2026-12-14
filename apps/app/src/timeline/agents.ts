@@ -2,6 +2,7 @@ import type { TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { linkWork } from './linkSessions';
 import { addDays } from './metrics';
 import { byTimeThenKind } from './order';
+import { derivePullRequests } from './pullRequests';
 import { localDayBounds, minutes, systemTimeZone, toIso, toMs } from './time';
 import type { EventRow } from './types';
 
@@ -351,7 +352,7 @@ function describe(b: Builder, links: ReturnType<typeof linkWork>) {
 
 /**
  * What waits on Steven: runs that need him (main runs and subagents), then pull requests
- * (V2.13), then features in Testing; newest first within each group. A run that needs
+ * waiting for review (V2.13), then features in Testing; newest first within each group. A run that needs
  * him drops out once its feature was opened after it began waiting (`feature_views`,
  * DESIGN.md rule 4). Unassigned runs stay until answered.
  */
@@ -372,6 +373,10 @@ export function waitingOnYou(runs: AgentRun[], inputs: TimelineInputs, now: stri
     });
   }
 
+  const prs: WaitingItem[] = derivePullRequests(inputs, now)
+    .filter((pr) => pr.state === 'waiting_for_review')
+    .map((pr) => ({ kind: 'pr', pullRequestId: pr.id, featureId: pr.featureId, since: pr.stateSince }));
+
   const testing: WaitingItem[] = [];
   for (const f of inputs.features) {
     if (f.stage !== 'testing') continue;
@@ -385,7 +390,7 @@ export function waitingOnYou(runs: AgentRun[], inputs: TimelineInputs, now: stri
   }
 
   const newestFirst = (a: WaitingItem, b: WaitingItem) => b.since.localeCompare(a.since);
-  return [...agents.sort(newestFirst), ...testing.sort(newestFirst)];
+  return [...agents.sort(newestFirst), ...prs.sort(newestFirst), ...testing.sort(newestFirst)];
 }
 
 export type AgentMetrics = {

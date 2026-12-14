@@ -275,4 +275,4 @@ export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] 
 export type Stage = (typeof STAGES)[number];
 
 /** Derived from events, testing sessions and stages; never stored. */
-export type TimeState = 'discovery' | 'testing' | 'steering' | 'waiting' | 'away';
+export type TimeState = 'discovery' | 'testing' | 'reviewing' | 'steering' | 'waiting' | 'away';
