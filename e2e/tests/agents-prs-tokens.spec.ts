@@ -74,7 +74,7 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
       reason: 'other',
       transcript_path: transcript,
     });
-    expect(cli.queueLines()).toHaveLength(6);
+    // StopFailure starts a background sync, so some events may already be uploaded.
     cli.run(['sync']);
     expect(cli.queueLines()).toHaveLength(0);
   });
@@ -82,6 +82,10 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
   let projectId = '';
   let featureId = '';
   await test.step('events, the task label and one token row are stored, with no prompt text', async () => {
+    // Wait out a background sync that may still be uploading.
+    await expect
+      .poll(async () => (await supabase.from('agent_events').select('id').eq('session_id', session)).data?.length)
+      .toBe(6);
     const events = await supabase
       .from('agent_events')
       .select('kind, detail, label')
