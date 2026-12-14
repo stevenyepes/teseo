@@ -4,7 +4,7 @@ Plan for Teseo v2: phase 1 (automatic linking), then phases 2 to 4 (agents and o
 
 ## Status
 
-Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 closed phase 1. Phases 2 to 4 planned 2026-12-14 (V2.8 to V2.18 below); V2.8 ships their whole schema first.
+Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 closed phase 1. Phases 2 to 4 planned 2026-12-14 (V2.8 to V2.18 below); V2.8 shipped their whole schema first (#37); phase 2 merged (V2.9 #39, V2.10 #38, V2.11 #44), phase 3 (V2.12 #41, V2.13 #40, V2.14 #45), phase 4 (V2.15 #43, V2.16 #42, V2.17 #46), and V2.18 checks them end to end in `e2e/tests/agents-prs-tokens.spec.ts`.
 
 ## Phase 1 contract
 
@@ -340,7 +340,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** token counts on agent rows, feature runs and the Feature detail summary; Today and Week show tokens split input, output and cache, with the dollar figure labelled "API-price equivalent" as secondary text; screenshots in the PR.
 - **Depends on:** V2.11, V2.16. **Scope:** `app`. **Size:** S.
 
-### [ ] V2.18 End-to-end check and docs
+### [x] V2.18 End-to-end check and docs
 
 - **Goal:** prove phases 2 to 4 end to end.
 - **Acceptance:** E2E tests feed `StopFailure` and `TaskCreated` hook input through the CLI and see the outcome and task on the Agents tab and Feature detail; a seeded PR row with events shows as waiting for review in Waiting on you; seeded token rows show on Feature detail; `README.md`, CLI help and this file updated.
