@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Stage } from '@/db/schema';
 import { AgentRunsSection } from '@/features/agents/feature-runs';
 import { PullRequestsSection } from '@/features/prs/pr-section';
+import { costLine, formatTokens } from '@/features/tokens/format';
+import type { TokenCount } from '@/timeline';
 import { type AgentStatus, agentLine, summarizeRuns } from '@/features/board/agents';
 import { Course } from '@/features/board/course';
 import { STAGE_LABELS } from '@/features/board/stages';
@@ -105,7 +107,7 @@ export function FeatureDetail({ id }: Props) {
           <NameMeCard key={`name-${feature.id}`} feature={feature} autoFocus={rename === '1'} />
         ) : null}
         <StageSection feature={feature} agent={agent} now={now} />
-        <TotalsSection feature={feature} totals={work.totals} />
+        <TotalsSection feature={feature} totals={work.totals} tokens={work.tokens} />
         <BranchesSection feature={feature} />
         <PullRequestsSection
           featureId={feature.id}
@@ -198,7 +200,15 @@ function StageSection({ feature, agent, now }: { feature: FeatureDetailRow; agen
 
 type TotalRow = { label: string; value: string; line?: keyof typeof stateLine };
 
-function TotalsSection({ feature, totals }: { feature: FeatureDetailRow; totals: FeatureTotals }) {
+function TotalsSection({
+  feature,
+  totals,
+  tokens,
+}: {
+  feature: FeatureDetailRow;
+  totals: FeatureTotals;
+  tokens: TokenCount | null;
+}) {
   const colors = useColors();
   const hint = linkHint({
     stage: feature.stage as Stage,
@@ -226,6 +236,15 @@ function TotalsSection({ feature, totals }: { feature: FeatureDetailRow; totals:
       value: totals.calendarDays == null ? 'Not started' : String(totals.calendarDays),
     },
   ];
+  if (tokens?.total) rows.push({ label: 'Tokens', value: formatTokens(tokens.total) });
+  const tokenNote = tokens?.total
+    ? [
+        `${formatTokens(tokens.input)} input · ${formatTokens(tokens.output)} output · ${formatTokens(tokens.cacheRead + tokens.cacheWrite)} cache`,
+        costLine(tokens),
+      ]
+        .filter(Boolean)
+        .join('. ')
+    : null;
 
   return (
     <View style={styles.section}>
@@ -249,6 +268,7 @@ function TotalsSection({ feature, totals }: { feature: FeatureDetailRow; totals:
           </View>
         ))}
       </List>
+      {tokenNote ? <Text style={[type.caption, styles.tokenNote, { color: colors.ink2 }]}>{tokenNote}</Text> : null}
       {hint ? <NotLinkedHint hint={hint} feature={feature} /> : null}
     </View>
   );
@@ -451,6 +471,7 @@ const styles = StyleSheet.create({
   swatchBox: { width: SWATCH, alignItems: 'flex-start', justifyContent: 'center' },
   value: { fontSize: type.title.fontSize, lineHeight: type.title.lineHeight },
   hint: { gap: spacing.sm },
+  tokenNote: { paddingHorizontal: spacing.xs },
   hintHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   hintRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   command: {

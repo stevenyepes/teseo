@@ -103,6 +103,7 @@ export async function clearSynthetic() {
     ]);
     await tx.execute(`DELETE FROM agent_events WHERE machine = ?`, [SYNTHETIC.machine]);
     await tx.execute(`DELETE FROM timeline_overrides WHERE session_id LIKE 'synthetic-%'`);
+    await tx.execute(`DELETE FROM token_usage WHERE session_id LIKE 'synthetic-%'`);
     if (!project) return;
     const inProject = `SELECT id FROM features WHERE project_id = ?`;
     await tx.execute(`DELETE FROM timeline_overrides WHERE feature_id IN (${inProject})`, [project.id]);

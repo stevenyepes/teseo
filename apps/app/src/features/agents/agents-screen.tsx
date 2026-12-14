@@ -14,7 +14,8 @@ import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { divider, List, OutlineButton } from '@/features/shell/ui';
 import { spacing, type, useColors } from '@/theme';
-import { agentMetrics } from '@/timeline';
+import { formatTokens } from '@/features/tokens/format';
+import { agentMetrics, localDayBounds, tokenTotals } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { detailLabel, OUTCOMES, stateWithTime, whereLabel } from './labels';
@@ -45,6 +46,10 @@ export function AgentsScreen() {
     () => agentMetrics([today], inputs, { timeZone, now: new Date(now) }),
     [today, inputs, timeZone, now],
   );
+  const tokensToday = useMemo(() => {
+    const b = localDayBounds(today, timeZone);
+    return tokenTotals(inputs, { from: new Date(b.start).toISOString(), to: new Date(b.end).toISOString(), timeZone }).all;
+  }, [today, inputs, timeZone]);
   const closedCount = OUTCOMES.reduce((n, o) => n + closed.runsByOutcome[o], 0);
   const latestFailure =
     runs
@@ -125,7 +130,11 @@ export function AgentsScreen() {
           <Text accessibilityRole="header" style={[type.section, { color: colors.ink2 }]}>
             {`Closed today · ${closedCount} run${closedCount === 1 ? '' : 's'}`.toUpperCase()}
           </Text>
-          <OutcomeGrid metrics={closed} latestFailure={latestFailure} />
+          <OutcomeGrid
+            metrics={closed}
+            latestFailure={latestFailure}
+            footnote={tokensToday.total ? `${formatTokens(tokensToday.total)} tokens today` : null}
+          />
         </View>
         <SyntheticDataTools label="Add synthetic live agents" seed={seedLiveAgents} />
       </View>
@@ -171,7 +180,8 @@ function AgentRow({ run, title, first, now, lit, machine, choices }: RowProps) {
   const colors = useColors();
   const [assigning, setAssigning] = useState(false);
   const why = run.state === 'needs_you' || run.state === 'failed' || run.state === 'interrupted' ? detailLabel(run.detail) : null;
-  const meta = [toolLabel(run.tool), whereLabel(run), why, machine].filter(Boolean).join(' · ');
+  const tokens = run.tokens?.total ? `${formatTokens(run.tokens.total)} tokens` : null;
+  const meta = [toolLabel(run.tool), whereLabel(run), why, tokens, machine].filter(Boolean).join(' · ');
   const running = run.subagents.filter((s) => s.state === 'working');
   const done = run.tasks.filter((t) => t.done).length;
   const current = run.tasks.find((t) => !t.done);

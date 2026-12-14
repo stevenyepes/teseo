@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RunsSummary } from '@/features/agents/runs-summary';
 import { PrSummaryRows } from '@/features/prs/pr-metrics';
+import { TokenSummary } from '@/features/tokens/token-summary';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, formatWeek, isDay, localDay, weekStartOf } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -17,7 +18,7 @@ import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { STATE_LABELS } from '@/features/today/route-rows';
 import { spacing, type stateLine, type, useColors } from '@/theme';
-import { addDays, agentMetrics, prMetrics, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
+import { addDays, agentMetrics, prMetrics, tokenTotals, weekBounds, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { LevelsCourse } from './levels-course';
@@ -40,6 +41,10 @@ export function WeekScreen() {
     () => agentMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
     [week, inputs, timeZone, now],
   );
+  const tokens = useMemo(() => {
+    const b = weekBounds(week, timeZone);
+    return tokenTotals(inputs, { from: new Date(b.start).toISOString(), to: new Date(b.end).toISOString(), timeZone }).all;
+  }, [week, inputs, timeZone]);
   const prs = useMemo(
     () => prMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
     [week, inputs, timeZone, now],
@@ -96,6 +101,7 @@ export function WeekScreen() {
         <Totals metrics={metrics} />
         <RunsSummary metrics={agents} />
         <PrSummaryRows metrics={prs} />
+        <TokenSummary count={tokens} />
         <Section title="Days">
           {metrics.days.map((d, i) => {
             const future = d.day > today;
