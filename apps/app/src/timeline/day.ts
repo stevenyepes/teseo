@@ -1,5 +1,6 @@
 import type { TimeState } from '../db/schema';
 
+import { agentMetrics, type AgentMetrics } from './agents';
 import { deriveDay, type Interval, type TimelineInputs } from './deriveTimeline';
 import { dayMetrics, type DayMetrics, type MetricsOptions } from './metrics';
 import { toMs } from './time';
@@ -41,6 +42,8 @@ export type DayView = {
   stretches: RouteStretch[];
   sessions: DaySession[];
   metrics: DayMetrics;
+  /** Runs by outcome, subagents by type and agent wait per project for the day (V2.10). */
+  agents: AgentMetrics;
   /** The newest override that changes this day, for Undo. */
   lastOverride: OverrideRow | null;
 };
@@ -111,6 +114,7 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
     stretches: route,
     sessions,
     metrics: dayMetrics(day, inputs, options),
+    agents: agentMetrics([day], inputs, options),
     lastOverride: lastOverrideFor(inputs.overrides, bounds, (id) => byId.has(id) || rawIds.has(id)),
   };
 }

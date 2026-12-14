@@ -7,6 +7,7 @@ import type {
   EventRow,
   FeatureBranchRow,
   FeatureRow,
+  FeatureViewRow,
   OverrideRow,
   ProjectLinks,
   ProjectRow,
@@ -33,6 +34,8 @@ export type TimelineInputs = {
   projects?: readonly ProjectRow[];
   /** v2 `feature_branches` rows; empty until the app loads them. */
   featureBranches?: readonly FeatureBranchRow[];
+  /** Local `feature_views`, for Waiting on you (V2.10). Empty means nothing was opened. */
+  featureViews?: readonly FeatureViewRow[];
 };
 
 export type TimelineOptions = {
@@ -87,11 +90,13 @@ export type Painted = {
  * Turns raw facts into ordered, non-overlapping state stretches for one local day.
  *
  * Rules (spec "Time states" and "Turning events into time"):
- * - An agent is working after `prompt_submitted` or `agent_active` (a tool call,
- *   which also shows a permission prompt was answered), and while any subagent it
- *   started (`subagent_started` without its `subagent_stopped`) is still running,
- *   even after its own `agent_stopped`. Otherwise, after `session_start`,
- *   `agent_stopped` or `needs_input`, it needs Steven.
+ * - An agent is working after `prompt_submitted`, `agent_active` (a tool call,
+ *   which also shows a permission prompt was answered), a task event, a git marker
+ *   or `cwd_changed`, after an `agent_stopped` with background tasks `in_flight`, and
+ *   while any subagent it started (`subagent_started` without its `subagent_stopped`)
+ *   is still running, even after its own `agent_stopped`. Otherwise, after
+ *   `session_start`, `agent_stopped`, `agent_failed`, `agent_interrupted` or
+ *   `needs_input`, it needs Steven.
  * - A session is open from its first event until `session_end`. A working agent
  *   stays open until its next event, for at most `maxSessionGapMinutes`. An agent
  *   that needs Steven stays open until its next event if that comes within
@@ -223,6 +228,13 @@ function buildSegments(events: TimedEvent[], away: number, maxGap: number): Segm
           lastPrompt = e.at;
           break;
         case 'agent_active':
+        case 'cwd_changed':
+        case 'task_created':
+        case 'task_completed':
+        case 'git_commit':
+        case 'git_push':
+        case 'pr_created':
+          // Only a working agent creates tasks, commits, pushes or opens PRs.
           main = 'working';
           break;
         case 'subagent_started':
@@ -232,8 +244,9 @@ function buildSegments(events: TimedEvent[], away: number, maxGap: number): Segm
           subagents = Math.max(0, subagents - 1);
           break;
         default:
-          // agent_stopped, needs_input: the agent now needs him.
-          main = 'idle';
+          // agent_stopped, agent_failed, agent_interrupted, needs_input: the agent now needs him.
+          // A Stop with background tasks still running keeps it working (V2.10).
+          main = e.kind === 'agent_stopped' && (e.in_flight ?? 0) > 0 ? 'working' : 'idle';
       }
       const effective: AgentMode = main === 'working' || subagents > 0 ? 'working' : 'idle';
       if (effective === 'idle' && mode !== 'idle') {

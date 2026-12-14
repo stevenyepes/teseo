@@ -1,3 +1,5 @@
+export { agentMetrics, deriveAgentRuns, waitingOnYou, weekDays } from './agents';
+export type { AgentMetrics, AgentRun, LiveState, Outcome, WaitingItem } from './agents';
 export { deriveTimeline } from './deriveTimeline';
 export type { Stretch, TimelineInputs, TimelineOptions } from './deriveTimeline';
 export { linkSessions, linkWork } from './linkSessions';
