@@ -74,12 +74,17 @@ pub struct LinkFeature {
     pub repo_path: Option<String>,
     #[serde(default)]
     pub branch: Option<String>,
+    /// True while the title is the one made from the branch.
+    #[serde(default)]
+    pub title_generated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LinkBranch {
     pub project_id: String,
     pub branch: String,
+    #[serde(default)]
+    pub feature_id: String,
 }
 
 /// What the server already has.
@@ -282,11 +287,14 @@ pub fn plan(
                 })
             };
 
-            // A `teseo start` link on this checkout and branch (v1 columns).
+            // A `teseo start` link on this checkout and branch (v1 columns). A branch
+            // no hook reported (a PR's head) has no checkout, so the branch decides.
             let started = snapshot.features.iter().find(|f| {
                 f.project_id == project_id
                     && f.branch.as_deref() == Some(branch)
-                    && f.repo_path.as_deref().is_some_and(|p| same_path(p, path))
+                    && f.repo_path
+                        .as_deref()
+                        .is_some_and(|p| path.is_empty() || same_path(p, path))
             });
             if let Some(feature) = started {
                 plan.new_branches.push(link(&feature.id, "start"));
@@ -409,6 +417,51 @@ pub fn link(
         branches_linked: plan.new_branches.len(),
         hidden_keys: plan.hidden_keys,
     })
+}
+
+/// Links branches that no hook reported, such as the head branch of a PR a cloud agent
+/// opened: the same rules as for events, for repos that already have a project.
+pub fn link_branches(
+    branches: &[(String, String)],
+    store: &mut impl LinkStore,
+    owner_id: &str,
+    now: &str,
+) -> Result<Linked> {
+    let events: Vec<AgentEvent> = branches
+        .iter()
+        .map(|(repo_key, branch)| AgentEvent {
+            id: Uuid::nil(),
+            tool: "github".into(),
+            kind: "pr".into(),
+            session_id: String::new(),
+            repo_path: None,
+            repo_key: Some(repo_key.clone()),
+            worktree_path: None,
+            branch: Some(branch.clone()),
+            machine: None,
+            machine_id: None,
+            agent_id: None,
+            agent_type: None,
+            model: None,
+            detail: None,
+            label: None,
+            in_flight: None,
+            occurred_at: now.to_owned(),
+        })
+        .collect();
+    link(&events, store, owner_id, now, &NoCheckout)
+}
+
+/// No checkout on this machine to ask git about.
+struct NoCheckout;
+
+impl RepoInfo for NoCheckout {
+    fn remote_url(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn default_branch(&self, _: &str) -> Option<String> {
+        None
+    }
 }
 
 /// Contract "Branches that stay unassigned".
@@ -556,6 +609,7 @@ mod tests {
             stage: stage.into(),
             repo_path: None,
             branch: None,
+            title_generated: false,
         }
     }
 
@@ -608,6 +662,7 @@ mod tests {
             branches: vec![LinkBranch {
                 project_id: pid,
                 branch: "feat/idea-inbox".into(),
+                feature_id: "f1".into(),
             }],
         };
         assert!(plan(&events, &snapshot, OWNER, NOW, &FakeRepo).is_empty());

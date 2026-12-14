@@ -4,10 +4,12 @@ mod auth;
 mod config;
 mod event;
 mod features;
+mod github;
 mod ignore;
 mod install;
 mod link;
 mod machine;
+mod prs;
 mod queue;
 mod rest;
 mod sync;
@@ -33,7 +35,14 @@ enum Command {
         tool: HookTool,
     },
     /// Sign in to Teseo's Supabase backend with your email and password.
+    ///
+    /// With --github, save a read-only GitHub token instead, so `teseo sync` can follow your
+    /// pull requests. Not needed when the GitHub CLI is signed in (`gh auth token`).
     Login {
+        /// Save a GitHub token (fine-grained, read-only: Pull requests and Actions, or a classic
+        /// token with `repo`) for the pull request poller.
+        #[arg(long, conflicts_with_all = ["url", "anon_key", "email"])]
+        github: bool,
         /// Supabase project URL. Defaults to TESEO_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL.
         #[arg(long)]
         url: Option<String>,
@@ -42,7 +51,7 @@ enum Command {
         anon_key: Option<String>,
         #[arg(long)]
         email: Option<String>,
-        /// Read the password from stdin instead of prompting (for scripts and tests).
+        /// Read the password (with --github, the token) from stdin instead of prompting.
         #[arg(long)]
         password_stdin: bool,
     },
@@ -183,10 +192,16 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Login {
+            github: true,
+            password_stdin,
+            ..
+        } => login_github(password_stdin),
+        Command::Login {
             url,
             anon_key,
             email,
             password_stdin,
+            ..
         } => login(url, anon_key, email, password_stdin),
         Command::Logout => logout(),
         Command::Whoami => whoami(),
@@ -294,7 +309,11 @@ fn login(
         .sign_in_with_password(&email, &password)
         .context("signing in")?;
     drop(password);
-    let config = auth::config_from_sign_in(&url, &anon_key, &tokens, &email, auth::now());
+    let mut config = auth::config_from_sign_in(&url, &anon_key, &tokens, &email, auth::now());
+    // Signing in again keeps the GitHub token of the same account.
+    config.github_token = previous
+        .filter(|p| p.supabase_url == config.supabase_url && p.user_id == config.user_id)
+        .and_then(|p| p.github_token);
     config::save(&path, &config)?;
     println!("Signed in as {} ({})", config.email, config.supabase_url);
     let host = machine::hostname();
@@ -303,6 +322,42 @@ fn login(
         "This machine is \"{}\" in Teseo; rename it with `teseo machine <name>`.",
         this.name
     );
+    Ok(())
+}
+
+/// `teseo login --github`: checks a GitHub token and saves it in the config.
+fn login_github(token_stdin: bool) -> Result<()> {
+    use github::GitHub;
+    let path = config::config_path()?;
+    let Some(mut config) = config::load(&path)? else {
+        bail!("not signed in; run `teseo login` first");
+    };
+    if github::gh_token().is_some() {
+        println!(
+            "The GitHub CLI is signed in, so Teseo already uses its token; saving this one as a fallback."
+        );
+    }
+    let token = if token_stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .context("reading the token from stdin")?;
+        line.trim().to_owned()
+    } else {
+        rpassword::prompt_password("GitHub token: ")
+            .context("reading the token")?
+            .trim()
+            .to_owned()
+    };
+    if token.is_empty() {
+        bail!("no token given");
+    }
+    let login = github::Api::new(token.clone())
+        .login()
+        .context("checking the token with GitHub")?;
+    config.github_token = Some(token);
+    config::save(&path, &config)?;
+    println!("Saved the GitHub token of {login}; `teseo sync` will follow your pull requests.");
     Ok(())
 }
 
@@ -383,7 +438,20 @@ fn sync_command() -> Result<()> {
             linked.branches_linked, linked.projects_created, linked.features_created
         );
     }
-    if report.uploaded == 0 {
+    let prs = &report.pull_requests;
+    if prs.pull_requests > 0 || prs.renamed > 0 {
+        println!(
+            "Updated {} pull requests ({} new features, {} renamed after their PR).",
+            prs.pull_requests, prs.features_created, prs.renamed
+        );
+    }
+    for skipped in &prs.skipped {
+        eprintln!("teseo: pull requests skipped for {skipped}");
+    }
+    if let Some(err) = &report.pull_request_error {
+        eprintln!("teseo: pull requests not polled: {err}");
+    }
+    if report.uploaded == 0 && prs.pull_requests == 0 {
         println!("Nothing to sync.");
     } else {
         let plural = if report.uploaded == 1 { "" } else { "s" };

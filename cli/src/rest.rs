@@ -14,6 +14,7 @@ use ureq::Agent;
 use crate::config::Config;
 use crate::features::{Feature, Project, Store, TestingSession};
 use crate::link::{LinkBranch, LinkFeature, LinkProject, LinkStore};
+use crate::prs::{PrStore, StoredPr};
 
 pub struct Rest {
     base: String,
@@ -244,7 +245,10 @@ impl LinkStore for Rest {
         self.get(
             "features",
             &[
-                ("select", "id,project_id,slug,stage,repo_path,branch"),
+                (
+                    "select",
+                    "id,project_id,slug,stage,repo_path,branch,title_generated",
+                ),
                 ("project_id", &filter),
             ],
         )
@@ -257,7 +261,10 @@ impl LinkStore for Rest {
         let filter = format!("in.({})", project_ids.join(","));
         self.get(
             "feature_branches",
-            &[("select", "project_id,branch"), ("project_id", &filter)],
+            &[
+                ("select", "project_id,branch,feature_id"),
+                ("project_id", &filter),
+            ],
         )
     }
 
@@ -268,6 +275,23 @@ impl LinkStore for Rest {
     fn patch_row(&mut self, table: &str, id: &str, changes: &Value) -> Result<()> {
         let filter = format!("eq.{id}");
         Rest::patch(self, table, &[("id", &filter)], changes)
+    }
+}
+
+impl PrStore for Rest {
+    fn pull_requests(&mut self, project_ids: &[String]) -> Result<Vec<StoredPr>> {
+        if project_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filter = format!("in.({})", project_ids.join(","));
+        self.get(
+            "pull_requests",
+            &[("select", "id,updated_at"), ("project_id", &filter)],
+        )
+    }
+
+    fn update_rows(&mut self, table: &str, rows: &[Value]) -> Result<()> {
+        self.merge_rows(table, rows)
     }
 }
 

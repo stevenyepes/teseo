@@ -152,3 +152,13 @@ After a turn ends (`Stop`, `StopFailure`, `Interrupt`) or a `SessionEnd` hook, t
 - Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
 - Offline or signed out, events stay queued and the hook still exits 0. The next sync uploads them.
 - Only one sync runs at a time (`events.sync.lock`). The last background sync's output is in `events.sync.log`, next to the queue.
+
+## Pull requests
+
+After uploading events, `teseo sync` also follows the pull requests of your GitHub projects, at most every 5 minutes (`events.prs.stamp`).
+
+- **Token:** `gh auth token` when the GitHub CLI is signed in. Otherwise run `teseo login --github` once and paste a token: a fine-grained one with read-only **Pull requests** and **Actions** access to your repos, or a classic one with `repo`. It is checked with GitHub and kept in the private config file. Without a token, sync skips pull requests quietly.
+- **Which PRs:** those updated in the last 14 days that are on a branch with a feature, or open and opened by you (such as one a cloud agent opened without running any hook). Other people's PRs, like dependency bots, are left out.
+- **What it stores:** a `pull_requests` row (state, draft, branches, title, author, times) and `pr_events` from the PR timeline: opened, draft and ready, review requested, reviews (approved, changes requested, commented), merged, closed, reopened, and checks passed or failed on the head commit (check runs, or GitHub Actions runs for tokens that can't read checks; a head with no checks counts as passed 10 minutes after the push). Comment and review text are never read or stored.
+- **Features:** a PR on a branch with no feature gets one, by the same rules as agent work. A feature still named after its branch takes the PR's title, without a `feat(scope):` prefix.
+- GitHub errors never fail a sync: the repo is skipped and named in the output, and the next sync tries again.
