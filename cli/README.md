@@ -85,15 +85,22 @@ The sections below show what it writes.
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SubagentStop": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "TaskCreated": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "TaskCompleted": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
+    "CwdChanged": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "teseo hook claude-code" }] }]
   }
 }
 ```
 
-`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going.
+`PostToolUse` fires on every tool call, so the CLI records it as `agent_active` at most once per session every 5 minutes (a stamp file per session in `events.activity/`); the other calls exit right away. Those events show an agent that is still working between `Stop` events, for example while subagents or long tool runs are going. A tool call whose command runs `git commit`, `git push` or `gh pr create` becomes a `git_commit`, `git_push` or `pr_created` marker instead, never throttled; the command itself is only matched, never stored.
+
+`TaskCreated` and `TaskCompleted` store the task's subject (one line, at most 120 characters) as the event's `label`: the only text an agent wrote that Teseo keeps. Teseo never hooks `WorktreeCreate` (a hook there replaces git's own worktree creation) or Claude Code's `PermissionRequest` (`Notification` already covers permission prompts).
 
 ## Codex hooks
 
@@ -121,8 +128,13 @@ Codex has no `Notification` hook, so the event kinds map like this:
 | --- | --- | --- |
 | `session_start` | `SessionStart` | `SessionStart` |
 | `prompt_submitted` | `UserPromptSubmit` | `UserPromptSubmit` (prompts sent to subagents are skipped) |
-| `needs_input` | `Notification` | `PermissionRequest` (Codex is about to ask you to approve something) |
-| `agent_stopped` | `Stop` | `Stop`, and `Interrupt` when you stop a turn yourself (Codex sends no `Stop` then) |
+| `needs_input` | `Notification` (`detail` = notification type) | `PermissionRequest` (Codex is about to ask you to approve something; `detail` = `permission`) |
+| `agent_stopped` | `Stop` (`in_flight` = background tasks still running) | `Stop` |
+| `agent_failed` | `StopFailure` (`detail` = error type, such as `rate_limit`) | |
+| `agent_interrupted` | `Interrupt` (`detail` = `user`, `session` or `system`) | `Interrupt`, when you stop a turn yourself (Codex sends no `Stop` then; before V2.9 this was `agent_stopped`) |
+| `task_created`, `task_completed` | `TaskCreated`, `TaskCompleted` (`detail` = task id, `label` = subject) | |
+| `cwd_changed` | `CwdChanged` (repo and branch of the new directory) | |
+| `git_commit`, `git_push`, `pr_created` | `PostToolUse` running that command | `PostToolUse` running that command |
 | `session_end` | `SessionEnd` | `SessionEnd` (also after 30 idle minutes) |
 | `subagent_started` | `SubagentStart` | `SubagentStart` |
 | `subagent_stopped` | `SubagentStop` | `SubagentStop` |
@@ -134,7 +146,7 @@ Codex's `needs_input` is narrower than Claude Code's: it only fires for approval
 
 ## Sync
 
-After a `Stop` or `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
+After a turn ends (`Stop`, `StopFailure`, `Interrupt`) or a `SessionEnd` hook, the CLI starts `teseo sync` in the background, at most once a minute, and returns at once (a few milliseconds), so the agent never waits on the network. You can also run `teseo sync` yourself at any time.
 
 - The hook only appends to `events.jsonl`. A sync moves those lines into `events.outbox.jsonl`, uploads them through PostgREST in batches of 500, and removes each batch only after Supabase acknowledges it.
 - Uploads are idempotent: every event has a uuid made when the hook ran, and rows whose id already exists are skipped, so a retry never duplicates an event.
