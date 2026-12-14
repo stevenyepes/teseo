@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RunsSummary } from '@/features/agents/runs-summary';
+import { PrSummaryRows } from '@/features/prs/pr-metrics';
 import { useNow } from '@/features/board/use-now';
 import { formatDay, formatWeek, isDay, localDay, weekStartOf } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
@@ -16,7 +17,7 @@ import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
 import { STATE_LABELS } from '@/features/today/route-rows';
 import { spacing, type stateLine, type, useColors } from '@/theme';
-import { addDays, agentMetrics, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
+import { addDays, agentMetrics, prMetrics, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { LevelsCourse } from './levels-course';
@@ -37,6 +38,10 @@ export function WeekScreen() {
   const { metrics, inputs, isLoading } = useWeekMetrics(week, now, timeZone);
   const agents = useMemo(
     () => agentMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
+    [week, inputs, timeZone, now],
+  );
+  const prs = useMemo(
+    () => prMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
     [week, inputs, timeZone, now],
   );
   const [selected, setSelected] = useState<FlightLevel | null>(null);
@@ -90,6 +95,7 @@ export function WeekScreen() {
         {level ? <LevelDetail level={level} /> : null}
         <Totals metrics={metrics} />
         <RunsSummary metrics={agents} />
+        <PrSummaryRows metrics={prs} />
         <Section title="Days">
           {metrics.days.map((d, i) => {
             const future = d.day > today;
@@ -167,6 +173,7 @@ function Totals({ metrics }: { metrics: Metrics }) {
   const rows: Row[] = [
     { label: STATE_LABELS.discovery, value: formatHours(metrics.discoveryHours), line: 'discovery' },
     { label: STATE_LABELS.testing, value: formatHours(metrics.testingHours), line: 'testing' },
+    { label: STATE_LABELS.reviewing, value: formatHours(metrics.reviewingHours), line: 'reviewing' },
     { label: STATE_LABELS.steering, value: formatHours(metrics.steeringHours), line: 'steering' },
     { label: STATE_LABELS.waiting, value: formatHours(metrics.waitingHours), line: 'waiting' },
     { label: 'Missed signals', value: formatHours(metrics.missedSignalMinutes / 60) },

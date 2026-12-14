@@ -3,27 +3,42 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { type Palette, radius, spacing, stateLine, type, useColors } from '@/theme';
 
-/** A titled grouped list. */
-export function Section({ title, children, trailing }: { title: string; children: ReactNode; trailing?: ReactNode }) {
+/** A titled grouped list. `accent` draws it in the course colour, for something waiting on Steven. */
+export function Section({
+  title,
+  children,
+  trailing,
+  accent = false,
+}: {
+  title: string;
+  children: ReactNode;
+  trailing?: ReactNode;
+  accent?: boolean;
+}) {
   const colors = useColors();
   return (
     <View style={styles.section}>
       <View style={styles.sectionHead}>
-        <Text accessibilityRole="header" style={[type.section, styles.grow, { color: colors.ink2 }]}>
+        <Text accessibilityRole="header" style={[type.section, styles.grow, { color: accent ? colors.course : colors.ink2 }]}>
           {title.toUpperCase()}
         </Text>
         {trailing}
       </View>
-      <List>{children}</List>
+      <List accent={accent}>{children}</List>
     </View>
   );
 }
 
 /** A grouped list (DESIGN.md rule 5): one surface, rows split by hairlines. */
-export function List({ children }: { children: ReactNode }) {
+export function List({ children, accent = false }: { children: ReactNode; accent?: boolean }) {
   const colors = useColors();
   return (
-    <View style={[styles.list, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+    <View
+      style={[
+        styles.list,
+        { backgroundColor: colors.surface, borderColor: accent ? colors.course : colors.line },
+        accent && styles.accent,
+      ]}>
       {children}
     </View>
   );
@@ -127,6 +142,7 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 20 },
   grow: { flex: 1 },
   list: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, overflow: 'hidden' },
+  accent: { borderWidth: 1.5 },
   button: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

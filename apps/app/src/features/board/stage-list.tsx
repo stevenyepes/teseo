@@ -2,6 +2,9 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Stage } from '@/db/schema';
+import { leadPr } from '@/features/prs/labels';
+import { PrBadge } from '@/features/prs/pr-badge';
+import type { PrSummary } from '@/timeline';
 import { type Palette, radius, spacing, type, useColors } from '@/theme';
 
 import { bounceBack, moveStage, startTesting, stopTesting } from './actions';
@@ -57,12 +60,14 @@ type Props = {
   features: BoardRow[];
   agents: Map<string, AgentStatus>;
   now: number;
+  /** PRs by feature id (V2.14), for the card's PR badge. */
+  prs?: Map<string, PrSummary[]>;
   /** Narrow web columns stack the pill under the text instead of beside it. */
   narrow?: boolean;
 };
 
 /** One grouped list (DESIGN.md rule 5): rows split by hairlines, not a card per feature. */
-export function StageList({ features, agents, now, narrow = false }: Props) {
+export function StageList({ features, agents, now, prs, narrow = false }: Props) {
   const colors = useColors();
   return (
     <View style={[styles.list, { backgroundColor: colors.surface, borderColor: colors.line }]}>
@@ -71,6 +76,7 @@ export function StageList({ features, agents, now, narrow = false }: Props) {
           key={f.id}
           feature={f}
           agent={agents.get(f.id)}
+          pr={leadPr(prs?.get(f.id) ?? [])}
           now={now}
           narrow={narrow}
           last={i === features.length - 1}
@@ -83,18 +89,26 @@ export function StageList({ features, agents, now, narrow = false }: Props) {
 type RowProps = {
   feature: BoardRow;
   agent: AgentStatus | undefined;
+  pr: PrSummary | null;
   now: number;
   narrow: boolean;
   last: boolean;
 };
 
-function FeatureRow({ feature, agent, now, narrow, last }: RowProps) {
+function FeatureRow({ feature, agent, pr, now, narrow, last }: RowProps) {
   const colors = useColors();
   const needsYou = agent?.needsYou ?? false;
   const line = statusLine(feature, agent, now);
   const actions = actionsFor(feature);
   const nameMe = !!feature.title_generated;
-  const pill = needsYou ? <NeedsYouPill /> : nameMe ? <NameMePill featureId={feature.id} /> : null;
+  const statePill = needsYou ? <NeedsYouPill /> : nameMe ? <NameMePill featureId={feature.id} /> : null;
+  const pill =
+    statePill || pr ? (
+      <View style={narrow ? styles.pillsRow : styles.pills}>
+        {statePill}
+        {pr ? <PrBadge state={pr.state} /> : null}
+      </View>
+    ) : null;
 
   return (
     <View
@@ -185,6 +199,8 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   open: { alignSelf: 'stretch' },
   pillBelow: { flexDirection: 'row', marginTop: spacing.xs },
+  pills: { gap: spacing.xs, alignItems: 'flex-end' },
+  pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   pill: {
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs / 2,

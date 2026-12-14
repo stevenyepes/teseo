@@ -5,6 +5,8 @@ import { useNow } from '@/features/board/use-now';
 import { FEATURE_VIEWS_SQL } from '@/features/derived/queries';
 import { type Inputs, LOOKBACK_MS, useTimelineInputs } from '@/features/derived/use-timeline';
 
+import { derivePullRequests, type PrSummary } from '@/timeline';
+
 import { type AgentRun, deriveAgentRuns, type TimelineInputs, type WaitingItem, waitingOnYou } from './runs';
 
 /** Runs that ended longer ago than this are not loaded for the live views. */
@@ -14,6 +16,8 @@ export type AgentsState = {
   /** Main runs of the last day, newest activity first. Closed ones included. */
   runs: AgentRun[];
   waiting: WaitingItem[];
+  /** Every pull request with its review state (V2.13), newest first. */
+  prs: PrSummary[];
   inputs: Inputs;
   /** When each feature was last opened here. */
   seen: Map<string, string | null>;
@@ -36,7 +40,15 @@ export function useLiveAgents(): AgentsState {
     const runInputs: TimelineInputs = { ...inputs, featureViews: views.featureViews };
     const at = new Date(now).toISOString();
     const runs = deriveAgentRuns(runInputs, at);
-    return { runs, waiting: waitingOnYou(runs, runInputs, at), inputs, seen: views.seen, now, isLoading };
+    return {
+      runs,
+      waiting: waitingOnYou(runs, runInputs, at),
+      prs: derivePullRequests(runInputs, at),
+      inputs,
+      seen: views.seen,
+      now,
+      isLoading,
+    };
   }, [inputs, views, now, isLoading]);
 }
 

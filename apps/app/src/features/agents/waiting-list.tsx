@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatSince } from '@/features/board/agents';
 import type { FeatureInfo, ProjectInfo } from '@/features/derived/use-timeline';
 import { Icon } from '@/features/shell/icon';
+import type { PrSummary } from '@/timeline';
 import { radius, spacing, type, useColors } from '@/theme';
 
 import { needsYouTitle, whereLabel } from './labels';
@@ -13,6 +14,7 @@ import type { AgentRun, WaitingItem } from './runs';
 type Props = {
   items: WaitingItem[];
   runs: AgentRun[];
+  prs: PrSummary[];
   features: ReadonlyMap<string, FeatureInfo>;
   projects: ReadonlyMap<string, ProjectInfo>;
   now: number;
@@ -24,9 +26,10 @@ type Line = { key: string; icon: AndroidSymbol; title: string; meta: string; sin
  * The board's "Waiting on you" (V2.11): agents that need Steven, then PRs (V2.14), then
  * features in Testing, across every project. Each row opens its feature.
  */
-export function WaitingOnYou({ items, runs, features, projects, now }: Props) {
+export function WaitingOnYou({ items, runs, prs, features, projects, now }: Props) {
   const colors = useColors();
   if (items.length === 0) return null;
+  const prById = new Map(prs.map((p) => [p.id, p]));
   const runByKey = new Map(runs.flatMap((r) => [r, ...r.subagents]).map((r) => [r.key, r]));
   const lines = items.map((item): Line => {
     const feature = item.featureId ? features.get(item.featureId) : undefined;
@@ -59,11 +62,12 @@ export function WaitingOnYou({ items, runs, features, projects, now }: Props) {
         lit: false,
       };
     }
+    const pr = prById.get(item.pullRequestId);
     return {
       key: `pr:${item.pullRequestId}`,
       icon: 'merge',
-      title: 'PR ready for your review',
-      meta: featureTitle ?? '',
+      title: pr ? `PR #${pr.number} ready for your review` : 'PR ready for your review',
+      meta: [featureTitle ?? pr?.title, pr?.checks === 'passed' ? 'checks passed' : null].filter(Boolean).join(' · '),
       since: item.since,
       featureId: item.featureId,
       lit: false,

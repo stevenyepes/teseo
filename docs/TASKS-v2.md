@@ -305,7 +305,7 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 - **Acceptance:** `derivePullRequests` with the types and rules above; PR items in `waitingOnYou`; `TimeState` gains `reviewing` from `review_sessions` and `set_range` overrides, counted as focus; metrics: PRs opened and merged per day and week, median review wait, runs delivered (their feature has a merged PR); tests for each state and for review wait.
 - **Depends on:** V2.10. **Scope:** `app`. **Size:** M.
 
-### [ ] V2.14 UI: PR badges, PR section and Reviewing
+### [x] V2.14 UI: PR badges, PR section and Reviewing
 
 - **Goal:** PRs show up where Steven decides what to do next.
 - **Context:** mockups: Board PR badges and Waiting on you, Feature detail "Pull requests".

@@ -32,7 +32,44 @@ export async function seedLiveAgents(now = Date.now()) {
     };
     await feature('Idea inbox', 'inbox', 'orchestrating', 'feat/idea-inbox', -180);
     await feature('Sync race', 'sync', 'orchestrating', 'fix/sync-race', -120);
-    await feature('Week verdict', 'week', 'testing', 'feat/week-verdict', -38);
+    const week = await feature('Week verdict', 'week', 'testing', 'feat/week-verdict', -38);
+
+    // V2.14: pull requests on those branches, with the history GitHub would give.
+    const pr = async (n: number, title: string, branch: string, state: string, draft: boolean, events: [number, string][]) => {
+      const { id } = await tx.get<{ id: string }>('SELECT uuid() AS id');
+      const merged = events.find(([, k]) => k === 'merged');
+      await tx.execute(
+        `INSERT INTO pull_requests (id, project_id, provider, number, url, title, head_branch, base_branch, author, state,
+           is_draft, created_at, updated_at, merged_at, polled_at)
+         VALUES (?, ?, 'github', ?, ?, ?, ?, 'main', 'stevenyepes', ?, ?, ?, ?, ?, ?)`,
+        [
+          id, project!.id, n, `https://github.com/synthetic/synthetic-repo/pull/${n}`, title, branch, state, draft ? 1 : 0,
+          at(events[0][0]), at(events.at(-1)![0]), merged ? at(merged[0]) : null, at(0),
+        ],
+      );
+      for (const [min, kind] of events) {
+        await tx.execute(`INSERT INTO pr_events (id, pull_request_id, kind, actor, occurred_at) VALUES (uuid(), ?, ?, NULL, ?)`, [
+          id, kind, at(min),
+        ]);
+      }
+      return id;
+    };
+    await pr(31, 'Add idea inbox', 'feat/idea-inbox', 'open', false, [
+      [-60, 'opened'],
+      [-35, 'ready'],
+      [-22, 'checks_passed'],
+    ]);
+    await pr(33, 'Fix sync race on reconnect', 'fix/sync-race', 'open', true, [[-50, 'opened']]);
+    const weekPr = await pr(30, 'Week verdict from levels', 'feat/week-verdict', 'merged', false, [
+      [-200, 'opened'],
+      [-190, 'checks_passed'],
+      [-130, 'approved'],
+      [-45, 'merged'],
+    ]);
+    await tx.execute(
+      `INSERT INTO review_sessions (id, feature_id, pull_request_id, started_at, ended_at) VALUES (uuid(), ?, ?, ?, ?)`,
+      [week, weekPr, at(-150), at(-131)],
+    );
 
     type E = [min: number, kind: string, extra?: { detail?: string; label?: string; agent_id?: string; agent_type?: string; in_flight?: number }];
     const session = async (name: string, tool: string, branch: string, worktree: string | null, events: E[]) => {

@@ -25,3 +25,12 @@ export const TIMELINE_OVERRIDES_SQL = `
 
 /** When each feature was last opened on this device (id is the feature id). */
 export const FEATURE_VIEWS_SQL = `SELECT id, seen_at FROM feature_views`;
+
+/** V2.13 inputs: every PR and its events (a few per PR), and review sessions overlapping the range. */
+export const TIMELINE_PULL_REQUESTS_SQL = `
+  SELECT id, project_id, provider, number, url, title, head_branch, state, is_draft, created_at, updated_at, merged_at, closed_at
+  FROM pull_requests`;
+export const TIMELINE_PR_EVENTS_SQL = `SELECT id, pull_request_id, kind, occurred_at FROM pr_events ORDER BY occurred_at`;
+export const TIMELINE_REVIEWS_SQL = `
+  SELECT id, feature_id, pull_request_id, started_at, ended_at FROM review_sessions
+  WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`;
