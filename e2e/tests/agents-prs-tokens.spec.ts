@@ -171,7 +171,9 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
   });
 
   await test.step('Feature detail shows the failed run, its task and the tokens', async () => {
-    await page.goto(`/feature/${featureId}`);
+    // The static web server only serves `/`, so open the feature from its waiting item.
+    await page.getByText(`PR #${prNumber} ready for your review`).click();
+    await expect(page).toHaveURL(new RegExp(`/feature/${featureId}`));
     await expect(page.getByText('Claude Code · failed (rate limit)')).toBeVisible();
     await expect(page.getByText(taskLabel)).toBeVisible();
     await expect(page.getByText('Tasks 1 of 1')).toBeVisible();
