@@ -74,8 +74,11 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
       reason: 'other',
       transcript_path: transcript,
     });
-    // StopFailure starts a background sync, so some events may already be uploaded.
-    cli.run(['sync']);
+    // StopFailure starts a background sync, and `teseo sync` steps aside while it runs
+    // ("Another sync is running."), so sync until ours gets the lock.
+    await expect
+      .poll(() => cli.run(['sync']), { intervals: [500, 1000, 2000], timeout: 30_000 })
+      .not.toContain('Another sync is running');
     expect(cli.queueLines()).toHaveLength(0);
   });
 
