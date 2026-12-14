@@ -1,7 +1,12 @@
-export { agentMetrics, deriveAgentRuns, waitingOnYou, weekDays } from './agents';
+export { agentMetrics, deriveAgentRuns, weekDays } from './agents';
+export { waitingOnYou } from './waiting';
 export type { AgentMetrics, AgentRun, LiveState, Outcome, WaitingItem } from './agents';
 export { derivePullRequests, prMetrics } from './pullRequests';
 export type { PrMetrics, PrState, PrSummary } from './pullRequests';
+export { addTokenCounts, estimateCost, tokenRunKey, tokenTotals } from './tokens';
+export type { TokenCount, TokenRange, TokenSummary, TokenTotals } from './tokens';
+export { PRICES, PRICES_AS_OF, priceFor } from './prices';
+export type { Price } from './prices';
 export { deriveTimeline } from './deriveTimeline';
 export type { Stretch, TimelineInputs, TimelineOptions } from './deriveTimeline';
 export { linkSessions, linkWork } from './linkSessions';

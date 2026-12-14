@@ -7,6 +7,7 @@ import type {
   Project,
   PullRequest,
   ReviewSession,
+  TokenUsage,
   TestingSession,
   TimelineOverride,
 } from '../db/schema';
@@ -45,6 +46,19 @@ export type PullRequestRow = Pick<
 export type PrEventRow = Pick<PrEvent, 'id' | 'pull_request_id' | 'kind' | 'occurred_at'>;
 export type ReviewSessionRow = Pick<ReviewSession, 'id' | 'feature_id' | 'started_at' | 'ended_at'> &
   Partial<Pick<ReviewSession, 'pull_request_id'>>;
+export type TokenUsageRow = Pick<
+  TokenUsage,
+  | 'id'
+  | 'session_id'
+  | 'agent_id'
+  | 'model'
+  | 'occurred_at'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'cache_read_tokens'
+  | 'cache_write_tokens'
+> &
+  Partial<Pick<TokenUsage, 'tool' | 'machine_id' | 'requests'>>;
 export type OverrideRow = Pick<
   TimelineOverride,
   'id' | 'kind' | 'session_id' | 'feature_id' | 'state' | 'starts_at' | 'ends_at' | 'created_at'

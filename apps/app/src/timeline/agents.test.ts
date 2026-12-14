@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { agentMetrics, type AgentRun, deriveAgentRuns, waitingOnYou } from './agents';
+import { agentMetrics, type AgentRun, deriveAgentRuns } from './agents';
+import { waitingOnYou } from './waiting';
 import { deriveTimeline, type TimelineInputs } from './deriveTimeline';
 import type { EventRow, FeatureRow, StageChangeRow } from './types';
 
