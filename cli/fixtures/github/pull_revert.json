@@ -1,0 +1,15 @@
+{
+ "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/40",
+ "html_url": "https://github.com/stevenyepes/teseo/pull/40",
+ "number": 40,
+ "state": "closed",
+ "title": "Revert \"test(e2e): check automatic linking end to end and document phase 1\"",
+ "body": "Reverts stevenyepes/teseo#36\n\nsecret: the poller reads this body and must never store it.",
+ "merged_at": "2026-12-14T16:00:00Z",
+ "merge_commit_sha": "0123456789abcdef0123456789abcdef01234567",
+ "additions": 8,
+ "deletions": 156,
+ "changed_files": 6,
+ "commits": 1,
+ "review_comments": 2
+}
