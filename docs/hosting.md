@@ -90,6 +90,8 @@ Restart the dev server (`npm run web`), create your account, confirm it, sign in
 4. Update `apps/app/src/db/schema.ts` in the same PR.
 5. Merge. **Release beta** applies the migration and `powersync/sync-config.yaml` to beta (database first), and **Promote to prod** does the same for prod. See [releasing.md](releasing.md). To apply by hand instead: `npx supabase db push --remote` on a linked checkout, then paste the sync config into PowerSync **Sync Streams** and **Deploy**.
 
+A new CLI that writes new columns or tables needs its migration on the backend it syncs to first. Until then `teseo sync` keeps those rows queued and retries, so nothing is lost, but nothing reaches the app either. For the insights phase: run **Promote to prod** (which applies `20261215100000_insights.sql`) before installing a `teseo` built from `main` with permission mode, PR stats or `teseo presence` on a machine signed in to prod. The app is backward compatible either way: the prod app one release behind ignores the new columns and tables.
+
 ## Troubleshooting
 
 - **Uploads fail with `permission denied for table`:** a table is missing its grant (see Changing the schema, step 2).

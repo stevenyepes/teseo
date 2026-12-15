@@ -16,8 +16,12 @@ Playwright runs everything, including the tests that use no browser. The tests:
 - **rls** (local only, needs two users): one user can't read, change or forge another user's rows. The anon key alone reads nothing.
 - **cli**: builds `teseo` and runs it in a sandbox (its own config, queue and git repo): `login --password-stdin`, `whoami`, `start`, hook events (unknown hooks ignored, prompt text not stored), `sync` twice with a duplicate in the queue, `test`, `test --done`, `logout`. Checks every row in Postgres.
 - **web-sync**: builds the static web export against the target backend and signs in from two browser contexts (two devices). A row written on the server downloads to both, an idea captured on one uploads to Postgres and appears on the other, and a server-side stage change reaches the device.
+- **auto-link**, **agents-prs-tokens**: automatic linking, agent outcomes, PRs (seeded as the GitHub poller writes them) and tokens, from hooks to the web app.
+- **insights**: hooks with a permission mode and effort upload them (an invalid mode becomes null); `teseo presence` writes an idle then an active desktop row and `teseo sync` uploads them contiguous; five merged PRs with size stats from the poller's fixtures, one a revert, round-trip; the open web app writes its own `app` presence row; Today offers the day rating after two tracked hours and the rating syncs; Insights leads with a ranked card and shows the ceiling, outcomes (PR count and usual size), permissions and experiment cards; starting the experiment writes `experiment_days` that are all after today, assigned before they start and never three of a kind in a row. The browser runs in a fixed-offset time zone where it is mid-afternoon, so seeded "earlier today" time never crosses midnight.
 
-Every row the tests write is in a project named `E2E ...` or an agent session `e2e-...`. Cleanup deletes only those rows.
+`teseo presence` reads idle milliseconds from the file named by `TESEO_PRESENCE_IDLE_FILE` instead of the OS when that variable is set. It is a test hook, not a user setting.
+
+Every row the tests write is in a project named `E2E ...`, an agent session `e2e-...` or on a machine named `E2E ...`. Cleanup deletes only those rows, plus the insights rows that carry no name (app presence, experiments with their days, day ratings), which only ever belong to the throwaway or dedicated test user.
 
 ### Run it locally
 
