@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { DatabaseProvider } from '@/db/provider';
+import { useAppPresence } from '@/features/presence/use-app-presence';
 import { CaptureProvider } from '@/features/shell/capture';
 import { fontAssets, useColors } from '@/theme';
 
@@ -23,6 +24,7 @@ export default function RootLayout() {
 
   return (
     <DatabaseProvider>
+      <AppPresence />
       <CaptureProvider>
         <StatusBar style="auto" />
         <Stack
@@ -35,4 +37,10 @@ export default function RootLayout() {
       </CaptureProvider>
     </DatabaseProvider>
   );
+}
+
+/** Inside the database provider, so presence writes go to an initialised database. */
+function AppPresence() {
+  useAppPresence();
+  return null;
 }

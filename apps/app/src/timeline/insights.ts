@@ -1,4 +1,5 @@
 import { deriveDay, type Interval, type Segment, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
+import { percentile } from './stats';
 import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
 
 export type InsightsOptions = TimelineOptions & {
@@ -301,10 +302,4 @@ function mostAtOnce(intervals: readonly Interval[]): number {
     most = Math.max(most, open);
   }
   return most;
-}
-
-/** Nearest-rank percentile of an ascending list, or null when it is empty. */
-function percentile(sorted: readonly number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
 }
