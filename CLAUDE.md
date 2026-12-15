@@ -10,7 +10,7 @@ Personal tracker that compares single-tasking with multitasking for software wor
 - `powersync/`: `sync-config.yaml` (which rows sync to which user) and the local self-hosted service (`compose.yaml`, `service.yaml`).
 - `cli/`: Rust `teseo` binary that records Claude Code hook events into a local queue.
 - `e2e/`: Playwright end-to-end suite against the local stack or the hosted backend. See `docs/testing.md`.
-- `deploy/web/`: nginx image for the static web export, deployed to Steven's cluster by Flux.
+- `deploy/web/`: nginx image for the static web export, deployed to a self-hosted cluster by Flux (the GitOps repo is separate and private).
 - Environments: dev (local stack), beta (merge to `main`), prod (Promote workflow). `apps/app/app.config.ts` picks the Android id and name from `APP_VARIANT`. See `docs/releasing.md`.
 
 Model (v1 spec): features move Idea → Discovery → Orchestrating → Testing → Done. We store raw facts only: `features`, `feature_stage_changes`, `testing_sessions`, `agent_events`, `timeline_overrides`. Time states (discovery, testing, steering, waiting, away) are always derived from those, never stored, and user edits go in `timeline_overrides` instead of changing raw rows.

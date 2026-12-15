@@ -85,3 +85,11 @@ v2 ([spec](https://claude.ai/artifact/QkqXiwcyM2LwULoptHNDQR), tasks in [docs/TA
 ## Background
 
 The design draws on research into context switching, multitasking and AI coding agents. The full product design is the [v1 feature spec](https://claude.ai/artifact/DgPPFL2FyVR27EqNjk2fWn).
+
+## Contributing
+
+Teseo is a personal project, shared in the open. Issues and small pull requests are welcome; for anything larger, open an issue first.
+
+- Run the local stack (above), then `npm run typecheck`, `npm run lint` and `npm test`, plus `cargo fmt`, `cargo clippy` and `cargo test` in `cli/` for CLI changes. Schema, sync or auth changes also need `npm run test:e2e`.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/) with the scopes listed in `CLAUDE.md` (commitlint checks them).
+- Never commit secrets: `.env.local`, signing keys and keystores are git-ignored. Report security issues as described in [SECURITY.md](SECURITY.md), not in a public issue.

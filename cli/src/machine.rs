@@ -73,7 +73,7 @@ pub fn rename(path: &Path, name: &str, hostname: Option<&str>) -> Result<Machine
     Ok(machine)
 }
 
-/// `Stevens-MacBook-Pro.local` is shown as `Stevens-MacBook-Pro`.
+/// `My-MacBook-Pro.local` is shown as `My-MacBook-Pro`.
 fn short_hostname(hostname: &str) -> &str {
     let hostname = hostname.trim();
     hostname.strip_suffix(".local").unwrap_or(hostname)
@@ -104,8 +104,8 @@ mod tests {
     fn makes_a_stable_machine_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("machine.json");
-        let first = ensure(&path, Some("Stevens-MacBook-Pro.local")).unwrap();
-        assert_eq!(first.name, "Stevens-MacBook-Pro");
+        let first = ensure(&path, Some("My-MacBook-Pro.local")).unwrap();
+        assert_eq!(first.name, "My-MacBook-Pro");
         // A later hostname doesn't change the id or the name.
         let again = ensure(&path, Some("other-host")).unwrap();
         assert_eq!(again, first);
@@ -129,9 +129,9 @@ mod tests {
             id: Uuid::nil(),
             name: "CachyOS".into(),
         };
-        let row = row(&machine, Some("stvcloudcachy"), "2026-12-11T20:00:00Z");
+        let row = row(&machine, Some("workstation"), "2026-12-11T20:00:00Z");
         assert_eq!(row["name"], "CachyOS");
-        assert_eq!(row["hostname"], "stvcloudcachy");
+        assert_eq!(row["hostname"], "workstation");
         assert_eq!(row["last_seen_at"], "2026-12-11T20:00:00Z");
         assert!(row["os"].is_string());
     }

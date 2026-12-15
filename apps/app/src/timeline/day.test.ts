@@ -6,7 +6,7 @@ import type { EventRow, FeatureRow, OverrideRow } from './types';
 
 const TZ = 'America/Bogota';
 const DAY = '2026-12-07';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const OPTIONS = { timeZone: TZ, now: '2027-01-01T00:00:00Z' };
 
 const at = (clock: string, day = DAY) => new Date(`${day}T${clock}:00-05:00`).toISOString();

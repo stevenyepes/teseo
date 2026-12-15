@@ -7,7 +7,7 @@ import type { EventRow, FeatureRow, OverrideRow, PresenceRow, StageChangeRow, Te
 // Fixtures are written in Bogota wall-clock time (UTC-5, no DST) so they read like a day.
 const TZ = 'America/Bogota';
 const DAY = '2026-12-10';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 
 /** '09:30' on DAY, or 'D+1 00:10' on the next day, as an ISO instant. */
 function at(clock: string): string {

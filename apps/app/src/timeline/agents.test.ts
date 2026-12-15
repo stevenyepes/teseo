@@ -8,7 +8,7 @@ import type { EventRow, FeatureRow, StageChangeRow } from './types';
 // Bogota wall-clock time (UTC-5, no DST), as in the other engine tests.
 const TZ = 'America/Bogota';
 const DAY = '2026-12-10';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 
 function at(clock: string): string {
   return new Date(`${DAY}T${clock}:00-05:00`).toISOString();

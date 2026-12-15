@@ -8,7 +8,7 @@ import type { EventRow, FeatureRow, StageChangeRow, TestingSessionRow } from './
 const TZ = 'America/Bogota';
 const WEEK = '2026-12-07';
 const DAY = WEEK;
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const OPTIONS: MetricsOptions = { timeZone: TZ, now: '2027-01-01T00:00:00Z' };
 
 /** '09:30' on `day` as an ISO instant. */

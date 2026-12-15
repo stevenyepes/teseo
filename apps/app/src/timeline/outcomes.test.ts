@@ -9,7 +9,7 @@ import type { EventRow, FeatureBranchRow, FeatureRow, PullRequestRow, StageChang
 // Fixtures are in Bogota wall-clock time (UTC-5, no DST).
 const TZ = 'America/Bogota';
 const OPTIONS: OutcomesOptions = { timeZone: TZ, now: '2027-01-01T00:00:00Z' };
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const MIN = 60_000;
 /** Four weeks, 2026-11-02 through 2026-11-29. */
 const SPAN = Array.from({ length: 28 }, (_, i) => addDays('2026-11-02', i));

@@ -9,7 +9,7 @@ import type { EventRow, FeatureRow, TokenUsageRow } from './types';
 
 const TZ = 'America/Bogota';
 const DAY = '2026-12-10';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 
 function at(clock: string, day = DAY): string {
   return new Date(`${day}T${clock}:00-05:00`).toISOString();
