@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import type { FlightLevel, LevelMetrics } from '@/timeline';
+import type { FlightLevel, LevelInterval, LevelMetrics } from '@/timeline';
 
 import { weekVerdict } from './verdict';
 
@@ -46,5 +46,39 @@ describe('weekVerdict', () => {
     expect(weekVerdict([level(1, 12, 0.5), level(2, 11, 0.25), level(4, 10, 0.3)])).toBe(
       'You finished most per focus hour with 1 feature in flight: 0.50, against 0.25 with 2.',
     );
+  });
+
+  const interval = (n: FlightLevel, estimate: number, low: number, high: number): LevelInterval => ({
+    level: n,
+    estimate,
+    low,
+    high,
+    days: 3,
+  });
+
+  it('says no clear difference when the intervals overlap', () => {
+    expect(
+      weekVerdict([level(1, 12, 0.5), level(2, 11, 0.25)], 10, [interval(1, 0.5, 0.2, 0.8), interval(2, 0.25, 0.1, 0.4)]),
+    ).toBe(
+      'No clear difference yet: 1 feature in flight finished 0.50 per focus hour (0.20 to 0.80) and 2 finished 0.25 (0.10 to 0.40), and those ranges overlap. Keep collecting.',
+    );
+  });
+
+  it('names the better level when the intervals do not overlap', () => {
+    expect(
+      weekVerdict([level(1, 12, 0.5), level(2, 11, 0.25)], 10, [interval(1, 0.5, 0.4, 0.6), interval(2, 0.25, 0.1, 0.3)]),
+    ).toBe(
+      'You finished more per focus hour with 1 feature in flight: 0.50 (0.40 to 0.60), against 0.25 (0.10 to 0.30) with 2.',
+    );
+  });
+
+  it('keeps the 10-hour minimum even with intervals', () => {
+    expect(weekVerdict([level(1, 12, 0.5), level(2, 3, 0.1)], 10, [interval(1, 0.5, 0.4, 0.6), interval(2, 0.1, 0, 0.1)])).toMatch(
+      /^Only 1 feature in flight has 10 hours/,
+    );
+  });
+
+  it('treats a missing interval as no clear difference', () => {
+    expect(weekVerdict([level(1, 12, 0.5), level(2, 11, 0.25)], 10, [])).toMatch(/^No clear difference yet/);
   });
 });
