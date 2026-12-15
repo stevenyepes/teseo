@@ -1,5 +1,6 @@
 import { type Autonomy, autonomy, type AutonomyOptions } from './autonomy';
 import type { ConcurrencyCeiling } from './concurrency';
+import { createDerivationContext } from './context';
 import type { TimelineInputs } from './deriveTimeline';
 import type { Flow } from './flow';
 import type { BaseInsights } from './insightsBase';
@@ -35,15 +36,17 @@ export type Insights = Omit<BaseInsights, 'flow'> & {
  */
 export function insights(days: readonly string[], inputs: TimelineInputs, options: InsightsOptions = {}): Insights {
   const resolved = { ...options, now: options.now ?? new Date() };
-  const span = cardParts(days, inputs, resolved);
+  // One derivation per day, shared by every module below.
+  const context = createDerivationContext(inputs);
+  const span = cardParts(days, inputs, resolved, context);
   const weeks = baselineWeeks(options.baselineDays ?? defaultBaseline(days)).map((week) =>
-    cardParts(week, inputs, resolved),
+    cardParts(week, inputs, resolved, context),
   );
   return {
     ...span.base,
     flow: { ...span.flow, ...span.base.flow },
     ceiling: span.ceiling,
-    autonomy: autonomy(days, inputs, resolved),
+    autonomy: autonomy(days, inputs, resolved, context),
     outcomes: span.outcomes,
     cards: rankParts(span, weeks, resolved),
   };

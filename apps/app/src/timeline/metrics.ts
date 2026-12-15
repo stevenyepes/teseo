@@ -119,15 +119,19 @@ export function daySlots(
 ): DaySlots {
   const { bounds, stretches, segments, links } = derived;
   const missed = missedSignal(derived, options);
+  // Each slot only looks at what may overlap it, in the original order, so sums match.
+  const stretchesIn = bucketBySlot(bounds, stretches);
+  const segmentsIn = bucketBySlot(bounds, segments);
+  const missedIn = bucketBySlot(bounds, missed);
 
   const slots: Slot[] = [];
-  for (let start = bounds.start; start < bounds.end; start += SLOT) {
+  for (let start = bounds.start, k = 0; start < bounds.end; start += SLOT, k++) {
     const end = Math.min(start + SLOT, bounds.end);
     const ms: StateMs = { discovery: 0, testing: 0, reviewing: 0, steering: 0, waiting: 0, away: 0 };
     const featureMs = new Map<string, number>();
     const inFlight = new Set<string>();
 
-    for (const s of stretches) {
+    for (const s of stretchesIn[k]) {
       const overlap = Math.min(end, s.end) - Math.max(start, s.start);
       if (overlap <= 0) continue;
       ms[s.state] += overlap;
@@ -137,16 +141,37 @@ export function daySlots(
       }
     }
     // Features with an open agent session in the slot. An Unassigned session counts as one unknown feature.
-    for (const seg of segments) {
+    for (const seg of segmentsIn[k]) {
       if (seg.start < end && seg.end > start) inFlight.add(links.get(seg.sessionId) ?? `session:${seg.sessionId}`);
     }
 
     const tracked = TRACKED.reduce((sum, state) => sum + ms[state], 0);
-    const missedMs = missed.reduce((sum, i) => sum + Math.max(0, Math.min(end, i.end) - Math.max(start, i.start)), 0);
+    const missedMs = missedIn[k].reduce((sum, i) => sum + Math.max(0, Math.min(end, i.end) - Math.max(start, i.start)), 0);
     const level = tracked > 0 ? (Math.min(4, Math.max(1, inFlight.size)) as FlightLevel) : null;
     slots.push({ start, end, level, ms, missedMs, featureMs });
   }
   return { day, bounds, slots };
+}
+
+/**
+ * For each 15-minute slot of the day, the intervals that may overlap it (a slot either
+ * side too), in their order in `list`. Callers still test the overlap; leaving out
+ * intervals that cannot overlap only adds fewer zeros, so totals are unchanged.
+ */
+export function bucketBySlot<T extends Interval>(bounds: Interval, list: readonly T[]): T[][] {
+  const count = Math.max(0, Math.ceil((bounds.end - bounds.start) / SLOT));
+  const out: T[][] = Array.from({ length: count }, () => []);
+  for (const i of list) {
+    if (!Number.isFinite(i.start) || !Number.isFinite(i.end)) {
+      // Odd values compare as the plain loop would compare them.
+      for (const slot of out) slot.push(i);
+      continue;
+    }
+    const first = Math.max(0, Math.floor((i.start - bounds.start) / SLOT) - 1);
+    const last = Math.min(count - 1, Math.ceil((i.end - bounds.start) / SLOT));
+    for (let k = first; k <= last; k++) out[k].push(i);
+  }
+  return out;
 }
 
 function summarize(

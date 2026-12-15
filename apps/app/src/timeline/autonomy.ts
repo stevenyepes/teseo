@@ -1,10 +1,9 @@
-import { deriveAgentRuns } from './agents';
-import { deriveDay, type Interval, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
-import { linkWork } from './linkSessions';
+import { contextFor, type DerivationContext } from './context';
+import type { Interval, TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { byTimeThenKind } from './order';
 import { stalledFeatures } from './stalled';
 import { percentile } from './stats';
-import { localDayBounds, minutes, roundToMinute, systemTimeZone, toIso, toMs } from './time';
+import { minutes, roundToMinute, systemTimeZone, toIso, toMs } from './time';
 import { tokenTotals } from './tokens';
 import type { EventRow } from './types';
 
@@ -37,8 +36,6 @@ export type Autonomy = {
   resumptions: number;
 };
 
-/** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
-const MARGIN = minutes(180);
 /** A run that needs him and sends nothing is closed after this long (agents.ts `MAX_SILENCE`). */
 const MAX_SILENCE = minutes(180);
 /** A return from idle counts only when a prompt follows within this long. */
@@ -95,11 +92,19 @@ type Timed = EventRow & { at: number };
  *   30 minutes. Only an idle row that the same machine follows with an `active` row
  *   (starting within a minute of its end) is a return; an idle row still open, or one
  *   closed by a restart, is not. Median and p90 over those returns.
+ *
+ * Pass `context` to share the days and agent runs with other modules.
  */
-export function autonomy(days: readonly string[], inputs: TimelineInputs, options: AutonomyOptions = {}): Autonomy {
+export function autonomy(
+  days: readonly string[],
+  inputs: TimelineInputs,
+  options: AutonomyOptions = {},
+  context?: DerivationContext,
+): Autonomy {
+  const ctx = contextFor(inputs, context);
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
   const timeZone = options.timeZone ?? systemTimeZone();
-  const dayBounds = days.map((d) => localDayBounds(d, timeZone));
+  const dayBounds = days.map((d) => ctx.bounds(d, timeZone));
   const first = dayBounds[0]?.start ?? 0;
   const last = dayBounds[dayBounds.length - 1]?.end ?? 0;
   const until = Math.min(last, now);
@@ -113,7 +118,7 @@ export function autonomy(days: readonly string[], inputs: TimelineInputs, option
   timed.sort((a, b) => byTimeThenKind(a, b) || a.id.localeCompare(b.id));
 
   // Turns, per main run.
-  const toolOf = new Map(deriveAgentRuns(inputs, toIso(now)).map((r) => [r.sessionId, r.tool]));
+  const toolOf = new Map(ctx.agentRuns(toIso(now)).map((r) => [r.sessionId, r.tool]));
   const durations: number[] = [];
   let clarifications = 0;
   let interventionTurns = 0;
@@ -155,7 +160,7 @@ export function autonomy(days: readonly string[], inputs: TimelineInputs, option
   const turns = durations.length;
 
   // When each feature had an agent that needed him.
-  const links = linkWork(inputs.events, inputs.features, inputs.overrides, inputs.projects, inputs.featureBranches);
+  const links = ctx.links();
   const needsYou = new Map<string, Interval[]>();
   for (const list of bySession.values()) {
     const open = new Map<string, { since: number; featureId: string }>();
@@ -193,12 +198,8 @@ export function autonomy(days: readonly string[], inputs: TimelineInputs, option
   days.forEach((day, index) => {
     const bounds = dayBounds[index];
     if (bounds.start > now) return;
-    const events = inputs.events.filter((e) => {
-      const at = toMs(e.occurred_at);
-      return at >= bounds.start - MARGIN && at < bounds.end + MARGIN;
-    });
     let lastFeature: string | null = null;
-    for (const s of deriveDay(day, { ...inputs, events }, options).stretches) {
+    for (const s of ctx.day(day, options).stretches) {
       if (s.state === 'away' || !s.featureId) continue;
       if (ATTENTION.has(s.state)) attention.set(s.featureId, (attention.get(s.featureId) ?? 0) + s.end - s.start);
       lastTracked.set(s.featureId, Math.max(lastTracked.get(s.featureId) ?? 0, s.end));

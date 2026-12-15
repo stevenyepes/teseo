@@ -1,4 +1,5 @@
 import { type ConcurrencyCeiling, concurrencyCeiling, type ConcurrencyOptions } from './concurrency';
+import { contextFor, createDerivationContext, type DerivationContext } from './context';
 import type { TimelineInputs } from './deriveTimeline';
 import { mulberry32 } from './experiment';
 import { type Flow, flow } from './flow';
@@ -214,17 +215,19 @@ function ceilingLevel(levels: ConcurrencyCeiling['byAgents']): FlightLevel | nul
   return (enough[enough.length - 1] ?? tracked[tracked.length - 1])?.level ?? null;
 }
 
-/** Every card's inputs for a stretch of days. */
+/** Every card's inputs for a stretch of days. Pass `context` to share derived days between calls. */
 export function cardParts(
   days: readonly string[],
   inputs: TimelineInputs,
   options: ConcurrencyOptions & BaseInsightsOptions = {},
+  context?: DerivationContext,
 ): CardParts {
+  const ctx = contextFor(inputs, context);
   return {
-    base: baseInsights(days, inputs, options),
-    ceiling: concurrencyCeiling(days, inputs, options),
-    flow: flow(days, inputs, options),
-    outcomes: outcomes(days, inputs, options),
+    base: baseInsights(days, inputs, options, ctx),
+    ceiling: concurrencyCeiling(days, inputs, options, ctx),
+    flow: flow(days, inputs, options, ctx),
+    outcomes: outcomes(days, inputs, options, ctx),
   };
 }
 
@@ -254,9 +257,10 @@ export function rankCards(
   options: RankingOptions = {},
 ): RankedCard[] {
   const resolved = { ...options, now: options.now ?? new Date() };
+  const context = createDerivationContext(inputs);
   return rankParts(
-    cardParts(span, inputs, resolved),
-    baselineWeeks(baseline).map((week) => cardParts(week, inputs, resolved)),
+    cardParts(span, inputs, resolved, context),
+    baselineWeeks(baseline).map((week) => cardParts(week, inputs, resolved, context)),
     resolved,
   );
 }

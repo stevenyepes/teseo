@@ -73,8 +73,12 @@ export function linkWork(
 ): WorkLinks {
   const reassigned = latestReassignments(overrides);
   const { pieces, keys } = splitSessions(events);
-  const featureIds = new Set(features.map((f) => f.id));
-  const projectOfFeature = new Map(features.map((f) => [f.id, f.project_id ?? null]));
+  // Built on first use: most calls (a few events, many features) never need them.
+  let featureIdSet: Set<string> | null = null;
+  const featureIds = () => (featureIdSet ??= new Set(features.map((f) => f.id)));
+  let projectMap: Map<string, string | null> | null = null;
+  const projectOfFeature = () => (projectMap ??= new Map(features.map((f) => [f.id, f.project_id ?? null])));
+  let startLinks: Map<string, Map<string, FeatureRow[]>> | null = null;
   const out: WorkLinks = { features: new Map(), projects: new Map(), keys };
 
   for (const piece of pieces) {
@@ -85,14 +89,14 @@ export function linkWork(
     if (override) featureId = override.featureId;
     else
       featureId =
-        byStartLink(piece.place, features) ??
+        byStartLink(piece.place, () => (startLinks ??= startLinkIndex(features))) ??
         (isUnassignedBranch(piece.place, project)
           ? null
           : (byFeatureBranch(piece.place, projectId, featureBranches, featureIds) ??
             bySlug(piece.place, projectId, features) ??
             null));
     out.features.set(piece.key, featureId);
-    out.projects.set(piece.key, (featureId && projectOfFeature.get(featureId)) || projectId);
+    out.projects.set(piece.key, (featureId && projectOfFeature().get(featureId)) || projectId);
   }
   return out;
 }
@@ -207,24 +211,36 @@ function isUnassignedBranch(place: Place, project: ProjectRow | undefined): bool
   );
 }
 
-function byStartLink(place: Place, features: readonly FeatureRow[]): string | undefined {
+/** Features with a branch by normalised repo path and branch, in their input order. */
+function startLinkIndex(features: readonly FeatureRow[]): Map<string, Map<string, FeatureRow[]>> {
+  const index = new Map<string, Map<string, FeatureRow[]>>();
+  for (const f of features) {
+    const repoPath = normalizePath(f.repo_path);
+    if (!f.branch || !repoPath) continue;
+    let byBranch = index.get(repoPath);
+    if (!byBranch) index.set(repoPath, (byBranch = new Map()));
+    const list = byBranch.get(f.branch) ?? [];
+    list.push(f);
+    byBranch.set(f.branch, list);
+  }
+  return index;
+}
+
+function byStartLink(place: Place, index: () => Map<string, Map<string, FeatureRow[]>>): string | undefined {
   if (!place.repoPath || !place.branch) return undefined;
-  const matches = features.filter(
-    (f) => f.branch && normalizePath(f.repo_path) === place.repoPath && f.branch === place.branch,
-  );
-  return pick(matches)?.id;
+  return pick(index().get(place.repoPath)?.get(place.branch) ?? [])?.id;
 }
 
 function byFeatureBranch(
   place: Place,
   projectId: string | null,
   links: readonly FeatureBranchRow[],
-  featureIds: Set<string>,
+  featureIds: () => Set<string>,
 ): string | undefined {
   if (!projectId || !place.branch) return undefined;
   const match = links
     .filter(
-      (l) => l.project_id === projectId && l.branch === place.branch && l.feature_id && featureIds.has(l.feature_id),
+      (l) => l.project_id === projectId && l.branch === place.branch && l.feature_id && featureIds().has(l.feature_id),
     )
     .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))[0];
   return match?.feature_id ?? undefined;
@@ -267,5 +283,5 @@ function isWordChar(c: string): boolean {
 
 function normalizePath(path: string | null | undefined): string | null {
   if (!path) return null;
-  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+  return path.length > 1 && path.endsWith('/') ? path.replace(/\/+$/, '') : path;
 }

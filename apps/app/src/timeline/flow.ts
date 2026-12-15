@@ -1,14 +1,9 @@
 import { deriveAgentRuns } from './agents';
-import {
-  deriveDay,
-  type DayDerivation,
-  type Interval,
-  type TimelineInputs,
-  type TimelineOptions,
-} from './deriveTimeline';
+import { contextFor, type DerivationContext } from './context';
+import type { DayDerivation, Interval, TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { addDays } from './metrics';
 import { percentile } from './stats';
-import { localDayBounds, minutes, systemTimeZone, toIso, toMs } from './time';
+import { minutes, systemTimeZone, toIso, toMs } from './time';
 import type { EventRow, FeatureRow, PullRequestRow } from './types';
 import { waitingOnYou } from './waiting';
 
@@ -73,9 +68,15 @@ type Move = { at: number; from: string | null; to: string | null };
  *
  * `inputs.events` should cover the span plus a few hours before it, and, for the flow
  * efficiencies, the cycles of the features finished in the span. `inputs.stageChanges`
- * should hold each feature's whole history.
+ * should hold each feature's whole history. Pass `context` to share the days with other modules.
  */
-export function flow(days: readonly string[], inputs: TimelineInputs, options: TimelineOptions = {}): Flow {
+export function flow(
+  days: readonly string[],
+  inputs: TimelineInputs,
+  options: TimelineOptions = {},
+  context?: DerivationContext,
+): Flow {
+  const ctx = contextFor(inputs, context);
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
   const timeZone = options.timeZone ?? systemTimeZone();
   const localDay = localDayIn(timeZone);
@@ -84,21 +85,9 @@ export function flow(days: readonly string[], inputs: TimelineInputs, options: T
     timeZone,
     now: new Date(now),
   };
-  const timed = inputs.events.map((e) => ({ e, at: toMs(e.occurred_at) }));
-  const around = (bounds: Interval, after: number) =>
-    timed.filter((t) => t.at >= bounds.start - MARGIN && t.at < bounds.end + after).map((t) => t.e);
+  const derive = (day: string) => ctx.day(day, dayOptions);
 
-  const derived = new Map<string, DayDerivation>();
-  const derive = (day: string) => {
-    let d = derived.get(day);
-    if (!d) {
-      const events = around(localDayBounds(day, timeZone), MARGIN);
-      derived.set(day, (d = deriveDay(day, { ...inputs, events }, dayOptions)));
-    }
-    return d;
-  };
-
-  const span = days.map((day) => ({ day, bounds: localDayBounds(day, timeZone) })).filter((d) => d.bounds.start < now);
+  const span = days.map((day) => ({ day, bounds: ctx.bounds(day, timeZone) })).filter((d) => d.bounds.start < now);
   const windows = span.map((d) => ({
     start: d.bounds.start,
     end: Math.min(d.bounds.end, now),
@@ -112,10 +101,26 @@ export function flow(days: readonly string[], inputs: TimelineInputs, options: T
   // Work in progress, weighted by time.
   let wipMs = 0;
   const ids = new Set([...inputs.features.map((f) => f.id), ...history.keys()]);
+  // With the days in order, each stage span only visits the windows it can overlap.
+  const ordered = windows.every((w, i) => i === 0 || windows[i - 1].end <= w.start);
   for (const id of ids) {
     for (const s of stageSpans(id, inputs.features, history)) {
       if (!IN_PROGRESS.has(s.stage ?? '')) continue;
-      for (const w of windows) wipMs += Math.max(0, Math.min(s.end, w.end) - Math.max(s.start, w.start));
+      let i = 0;
+      if (ordered && !Number.isNaN(s.start) && !Number.isNaN(s.end)) {
+        // Windows ending at or before the span's start add nothing.
+        let hi = windows.length;
+        while (i < hi) {
+          const mid = (i + hi) >> 1;
+          if (windows[mid].end <= s.start) i = mid + 1;
+          else hi = mid;
+        }
+      }
+      for (; i < windows.length; i++) {
+        const w = windows[i];
+        if (ordered && w.start >= s.end) break;
+        wipMs += Math.max(0, Math.min(s.end, w.end) - Math.max(s.start, w.start));
+      }
     }
   }
 
@@ -172,7 +177,7 @@ export function flow(days: readonly string[], inputs: TimelineInputs, options: T
       return out;
     });
     if (samples.length === 0) continue;
-    const sessions = bySession(around(bounds, 0));
+    const sessions = bySession(ctx.eventsBetween(bounds.start - MARGIN, bounds.end));
     let maxDepth = 0;
     let oldestMs = 0;
     for (const t of samples) {
@@ -270,42 +275,70 @@ function replay(inputs: TimelineInputs, now: number, stageAt: (f: FeatureRow, at
   const changes = inputs.stageChanges
     .map((c) => ({ c, at: toMs(c.changed_at) }))
     .filter((x) => Number.isFinite(x.at) && x.at <= now);
-  const views = inputs.featureViews ?? [];
-  const prs = inputs.pullRequests ?? [];
-  const instants = [
+  const views = (inputs.featureViews ?? []).map((v) => ({ v, at: toMs(v.seen_at) }));
+  const prs = (inputs.pullRequests ?? []).map((pr) => ({
+    pr,
+    created: toMs(pr.created_at),
+    merged: toMs(pr.merged_at),
+    closed: toMs(pr.closed_at),
+  }));
+  // Stages, views and pull requests each change at their own instants, so each part is
+  // rebuilt only once one of its own instants has passed.
+  const sortedTimes = (times: number[]) => times.filter(Number.isFinite).sort((x, y) => x - y);
+  // A feature with no moves enters its stage at `stage_changed_at` (see `stageLookup`).
+  const changeInstants = sortedTimes([
     ...changes.map((x) => x.at),
-    ...views.map((v) => toMs(v.seen_at)),
-    ...prs.flatMap((pr) => [toMs(pr.created_at), toMs(pr.merged_at), toMs(pr.closed_at)]),
-  ].filter(Number.isFinite);
-  instants.sort((x, y) => x - y);
+    ...inputs.features.map((f) => toMs(f.stage_changed_at)),
+  ]);
+  const viewInstants = sortedTimes(views.map((x) => x.at));
+  const prInstants = sortedTimes(prs.flatMap((x) => [x.created, x.merged, x.closed]));
+  const part = <T>(instants: number[], build: (t: number) => T) => {
+    let cached: { version: number; value: T } | null = null;
+    return (t: number): T => {
+      const version = countUpTo(instants, t);
+      if (cached?.version !== version) cached = { version, value: build(t) };
+      return cached.value;
+    };
+  };
 
-  let cached: { version: number; rest: Omit<TimelineInputs, 'events'> } | null = null;
+  // Each feature's copy as last replayed, kept while its stage stays the same (nothing changes them).
+  const copies = new Map<FeatureRow, FeatureRow>();
+  const featureAt = (f: FeatureRow, t: number): FeatureRow => {
+    const stage = stageAt(f, t);
+    const last = copies.get(f);
+    if (last && last.stage === stage) return last;
+    const copy = { ...f, stage };
+    copies.set(f, copy);
+    return copy;
+  };
+
+  const stagesAt = part(changeInstants, (t) => ({
+    features: inputs.features.map((f) => featureAt(f, t)),
+    stageChanges: changes.filter((x) => x.at <= t).map((x) => x.c),
+  }));
+  const viewsAt = part(viewInstants, (t) => views.filter((x) => x.at <= t).map((x) => x.v));
+  // Only PRs open at `t` can wait for review; a merged or closed row stays so.
+  const prsAt = part(prInstants, (t) =>
+    prs
+      .filter((x) => x.created <= t)
+      .map((x) => prAt(x, t))
+      .filter((pr) => pr.state !== 'merged' && pr.state !== 'closed'),
+  );
+
   return (t: number, events: readonly EventRow[]): TimelineInputs => {
-    const version = countUpTo(instants, t);
-    if (cached?.version !== version) {
-      cached = {
-        version,
-        rest: {
-          features: inputs.features.map((f) => ({
-            ...f,
-            stage: stageAt(f, t),
-          })),
-          stageChanges: changes.filter((x) => x.at <= t).map((x) => x.c),
-          testingSessions: [],
-          overrides: inputs.overrides,
-          projects: inputs.projects,
-          featureBranches: inputs.featureBranches,
-          featureViews: views.filter((v) => toMs(v.seen_at) <= t),
-          // Only PRs open at `t` can wait for review; a merged or closed row stays so.
-          pullRequests: prs
-            .filter((pr) => toMs(pr.created_at) <= t)
-            .map((pr) => prAt(pr, t))
-            .filter((pr) => pr.state !== 'merged' && pr.state !== 'closed'),
-          prEvents: inputs.prEvents,
-        },
-      };
-    }
-    return { ...cached.rest, events };
+    const { features, stageChanges } = stagesAt(t);
+    return {
+      features,
+      stageChanges,
+      testingSessions: [],
+      overrides: inputs.overrides,
+      projects: inputs.projects,
+      featureBranches: inputs.featureBranches,
+      featureViews: viewsAt(t),
+      pullRequests: prsAt(t),
+      prEvents: inputs.prEvents,
+      events,
+    };
   };
 }
 
@@ -350,9 +383,9 @@ function openSessions(sessions: { at: number; e: EventRow }[][], t: number): Eve
 }
 
 /** A pull request row as it stood at `t`: merged or closed only once that happened. */
-function prAt(pr: PullRequestRow, t: number): PullRequestRow {
-  if (pr.state === 'merged' && !(toMs(pr.merged_at) <= t)) return { ...pr, state: 'open' };
-  if (pr.state === 'closed' && !(toMs(pr.closed_at) <= t)) return { ...pr, state: 'open' };
+function prAt({ pr, merged, closed }: { pr: PullRequestRow; merged: number; closed: number }, t: number): PullRequestRow {
+  if (pr.state === 'merged' && !(merged <= t)) return { ...pr, state: 'open' };
+  if (pr.state === 'closed' && !(closed <= t)) return { ...pr, state: 'open' };
   return pr;
 }
 
