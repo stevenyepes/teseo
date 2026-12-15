@@ -301,6 +301,12 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 - **Acceptance:** start an experiment (plans the next 4 weeks of working days and writes `experiment_days` before they start; extends ahead as days pass); Today shows today's condition and, for single days, a quiet warning when a second feature becomes in flight; a one-tap day rating offered once per day after the day's first 2 tracked hours, dismissible, editable; an Insights card shows progress (valid days per condition, compliance) and the result only per the verdict rule; stop an experiment.
 - **Scope:** `app`. **Size:** L.
 
+#### [ ] I.13b Engine: one derivation per day in `insights()`
+
+- **Goal:** `insights()` fast enough to refresh every 5 minutes on a phone. On a 12-week span plus 4 baseline weeks (fixture at about 3 times real use) it took about 1 s on a desktop, because each module derived every day again.
+- **Acceptance:** `timeline/context.ts` `createDerivationContext(inputs)` memoises per call `deriveDay`, `daySlots`, `deriveAgentRuns`, `derivePullRequests` and the links, keyed by day and the options they read; the modules take it as an optional last parameter and make their own without it; no global or cross-call cache. Output deep-equals the modules run without a shared context on the big fixture; existing tests unchanged; the timing test's local bound tightened to 600 ms (2 s on CI). Public engine types and results unchanged.
+- **Scope:** `app` (engine). **Size:** S.
+
 ### Wave 4
 
 #### [ ] I.16 End-to-end check and docs
@@ -316,5 +322,5 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 | 0 | I.1 | first, with this plan merged |
 | 1 | I.2, I.3, I.4, I.5, I.6, I.7, I.8, I.11 | as they pass; the orchestrator resolves `timeline/index.ts` conflicts |
 | 2 | I.9, I.10, I.12, I.13 | I.13 after I.2, I.3, I.4 and I.11 |
-| 3 | I.14, I.15 | either order |
+| 3 | I.13b, I.14, I.15 | either order (I.13b changes no public engine type) |
 | 4 | I.16 | last |

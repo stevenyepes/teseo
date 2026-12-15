@@ -1,9 +1,15 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { autonomy } from './autonomy';
+import { concurrencyCeiling } from './concurrency';
 import type { TimelineInputs } from './deriveTimeline';
+import { flow } from './flow';
 import { insights } from './insights';
+import { baseInsights } from './insightsBase';
 import { addDays, weekMetrics } from './metrics';
+import { outcomes } from './outcomes';
 import {
+  baselineWeeks,
   bootstrapRatio,
   type CardKey,
   type CardParts,
@@ -466,7 +472,31 @@ describe('insights composition', () => {
     });
   });
 
-  it('derives a 12-week span plus 4 baseline weeks in under 1.5 s (4 s on CI runners)', () => {
+  it('gives the same result with the shared derivation context as without it', () => {
+    const span = Array.from({ length: 84 }, (_, i) => addDays(DAY, i));
+    const baseline = defaultBaseline(span);
+    const data = heavyFixture([...baseline, ...span]);
+    const options = { ...OPTIONS, baselineDays: baseline };
+    // Without a context each module derives every day itself, as before I.13b.
+    const parts = (days: string[]): CardParts => ({
+      base: baseInsights(days, data, options),
+      ceiling: concurrencyCeiling(days, data, options),
+      flow: flow(days, data, options),
+      outcomes: outcomes(days, data, options),
+    });
+    const own = parts(span);
+    const expected = {
+      ...own.base,
+      flow: { ...own.flow, ...own.base.flow },
+      ceiling: own.ceiling,
+      autonomy: autonomy(span, data, options),
+      outcomes: own.outcomes,
+      cards: rankParts(own, baselineWeeks(baseline).map(parts), options),
+    };
+    expect(insights(span, data, options)).toEqual(expected);
+  });
+
+  it('derives a 12-week span plus 4 baseline weeks in under 600 ms (2 s on CI runners)', () => {
     const span = Array.from({ length: 84 }, (_, i) => addDays(DAY, i));
     const baseline = defaultBaseline(span);
     const data = heavyFixture([...baseline, ...span]);
@@ -481,7 +511,9 @@ describe('insights composition', () => {
     }
     expect(i.flow.finished).toBe(180);
     expect(i.cards.filter((c) => c.enough).length).toBeGreaterThan(0);
-    // CI runners are about 1.5x slower and share CPU; the CI bound only catches a blow-up.
-    expect(elapsed).toBeLessThan(process.env.CI ? 4000 : 1500);
+    // About 230 ms on a desktop (1 s before I.13b). The local bound leaves room for a busy
+    // machine (suites run in parallel); CI runners are slower and share CPU, so the CI bound
+    // only catches a blow-up.
+    expect(elapsed).toBeLessThan(process.env.CI ? 2000 : 600);
   });
 });

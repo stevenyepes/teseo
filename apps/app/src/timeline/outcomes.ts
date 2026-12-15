@@ -1,7 +1,7 @@
-import { deriveDay, type Interval, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
-import { derivePullRequests } from './pullRequests';
+import { contextFor, type DerivationContext } from './context';
+import type { Interval, TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { percentile } from './stats';
-import { localDayBounds, minutes, systemTimeZone, toIso, toMs } from './time';
+import { minutes, systemTimeZone, toIso, toMs } from './time';
 
 export type OutcomesOptions = TimelineOptions;
 
@@ -31,8 +31,6 @@ export type Outcomes = {
   permissionBlockedMs: number;
 };
 
-/** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
-const MARGIN = minutes(180);
 const WINDOW = minutes(14 * 24 * 60);
 const AUTO_APPROVE = new Set(['acceptEdits', 'auto', 'bypassPermissions', 'dontAsk']);
 const PERMISSION_DETAILS = new Set(['permission_prompt', 'permission']);
@@ -45,12 +43,19 @@ const PERMISSION_DETAILS = new Set(['permission_prompt', 'permission']);
  * A defect is a finished feature that, within 14 days after one of its moves to Done in
  * the span, left Done (any later stage change away from Done) or had one of its merged
  * PRs reverted (a merged PR in the same project whose `reverts_number` is that PR's
- * number, merged in that window). Nothing after `now` counts.
+ * number, merged in that window). Nothing after `now` counts. Pass `context` to share
+ * the days and pull requests with other modules.
  */
-export function outcomes(days: readonly string[], inputs: TimelineInputs, options: OutcomesOptions = {}): Outcomes {
+export function outcomes(
+  days: readonly string[],
+  inputs: TimelineInputs,
+  options: OutcomesOptions = {},
+  context?: DerivationContext,
+): Outcomes {
+  const ctx = contextFor(inputs, context);
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
   const timeZone = options.timeZone ?? systemTimeZone();
-  const dayBounds = days.map((d) => localDayBounds(d, timeZone));
+  const dayBounds = days.map((d) => ctx.bounds(d, timeZone));
   const first = dayBounds[0]?.start ?? 0;
   const last = dayBounds[dayBounds.length - 1]?.end ?? 0;
   const inSpan = (t: number) => Number.isFinite(t) && t <= now && dayBounds.some((b) => t >= b.start && t < b.end);
@@ -65,7 +70,7 @@ export function outcomes(days: readonly string[], inputs: TimelineInputs, option
     changesOf.set(c.feature_id, list);
   }
 
-  const prs = derivePullRequests(inputs, toIso(now));
+  const prs = ctx.pullRequests(toIso(now));
   const rowOf = new Map((inputs.pullRequests ?? []).map((p) => [p.id, p]));
   const mergedAt = (id: string) => {
     const pr = prs.find((p) => p.id === id);
@@ -141,7 +146,7 @@ export function outcomes(days: readonly string[], inputs: TimelineInputs, option
     reviewCommentsPerPr: mean(merged.map((p) => p?.review_comments)),
     modeSessions: modes.size,
     autoApproveShare: modes.size > 0 ? autoApproved / modes.size : null,
-    permissionBlockedMs: permissionBlocked(days, dayBounds, inputs, options, now),
+    permissionBlockedMs: permissionBlocked(days, dayBounds, ctx, options, now),
   };
 }
 
@@ -153,14 +158,15 @@ export function outcomes(days: readonly string[], inputs: TimelineInputs, option
 function permissionBlocked(
   days: readonly string[],
   dayBounds: readonly Interval[],
-  inputs: TimelineInputs,
+  ctx: DerivationContext,
   options: OutcomesOptions,
   now: number,
 ): number {
-  const timed = inputs.events.map((e) => ({ e, at: toMs(e.occurred_at) }));
   const permissionAsks = new Set(
-    timed
-      .filter((t) => t.e.kind === 'needs_input' && PERMISSION_DETAILS.has(t.e.detail ?? '') && Number.isFinite(t.at))
+    ctx.inputs.events
+      .filter((e) => e.kind === 'needs_input' && PERMISSION_DETAILS.has(e.detail ?? ''))
+      .map((e) => ({ e, at: toMs(e.occurred_at) }))
+      .filter((t) => Number.isFinite(t.at))
       .map((t) => `${t.e.session_id}|${t.at}`),
   );
   if (permissionAsks.size === 0) return 0;
@@ -169,8 +175,7 @@ function permissionBlocked(
   days.forEach((day, index) => {
     const bounds = dayBounds[index];
     if (bounds.start > now) return;
-    const events = timed.filter((t) => t.at >= bounds.start - MARGIN && t.at < bounds.end + MARGIN).map((t) => t.e);
-    const derived = deriveDay(day, { ...inputs, events }, options);
+    const derived = ctx.day(day, options);
     const end = Math.min(bounds.end, now);
     const present = derived.stretches.filter((s) => s.state !== 'away');
     for (const seg of derived.segments) {

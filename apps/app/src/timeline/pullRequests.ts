@@ -73,13 +73,20 @@ function derive(inputs: TimelineInputs, nowMs: number) {
     byPr.set(e.pull_request_id, list);
   }
 
+  const known = knownFeatures(inputs);
   return prs
     .filter((pr) => Number.isFinite(toMs(pr.created_at)))
-    .map((pr) => summarize(pr, byPr.get(pr.id) ?? [], inputs, nowMs))
+    .map((pr) => summarize(pr, byPr.get(pr.id) ?? [], inputs, nowMs, known))
     .sort((a, b) => b.createdAt - a.createdAt || a.summary.id.localeCompare(b.summary.id));
 }
 
-function summarize(pr: PullRequestRow, events: Step[], inputs: TimelineInputs, now: number) {
+function summarize(
+  pr: PullRequestRow,
+  events: Step[],
+  inputs: TimelineInputs,
+  now: number,
+  known: () => Set<string>,
+) {
   const createdAt = toMs(pr.created_at);
   const steps = [...events];
   const has = (kind: string) => steps.some((s) => s.kind === kind);
@@ -156,7 +163,7 @@ function summarize(pr: PullRequestRow, events: Step[], inputs: TimelineInputs, n
 
   const summary: PrSummary = {
     id: pr.id,
-    featureId: featureOf(pr, inputs),
+    featureId: featureOf(pr, inputs, known),
     projectId: pr.project_id ?? '',
     number: pr.number ?? 0,
     title: pr.title ?? '',
@@ -169,11 +176,18 @@ function summarize(pr: PullRequestRow, events: Step[], inputs: TimelineInputs, n
   return { summary, createdAt, waitStart };
 }
 
-function featureOf(pr: PullRequestRow, inputs: TimelineInputs): string | null {
+/** The ids of `inputs.features`, worked out once per call and only when needed. */
+function knownFeatures(inputs: TimelineInputs): () => Set<string> {
+  let known: Set<string> | null = null;
+  return () => (known ??= new Set(inputs.features.map((f) => f.id)));
+}
+
+function featureOf(pr: PullRequestRow, inputs: TimelineInputs, known: () => Set<string>): string | null {
   if (!pr.head_branch) return null;
-  const known = new Set(inputs.features.map((f) => f.id));
   const link = (inputs.featureBranches ?? [])
-    .filter((l) => l.project_id === pr.project_id && l.branch === pr.head_branch && l.feature_id && known.has(l.feature_id))
+    .filter(
+      (l) => l.project_id === pr.project_id && l.branch === pr.head_branch && l.feature_id && known().has(l.feature_id),
+    )
     .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))[0];
   if (link?.feature_id) return link.feature_id;
   const v1 = inputs.features

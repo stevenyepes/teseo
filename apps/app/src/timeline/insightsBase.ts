@@ -1,7 +1,8 @@
-import { deriveDay, type Interval, type Segment, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
+import { contextFor, type DerivationContext } from './context';
+import type { Interval, Segment, TimelineInputs, TimelineOptions } from './deriveTimeline';
 import { stalledFeatures } from './stalled';
 import { percentile } from './stats';
-import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
+import { minutes, systemTimeZone, toMs } from './time';
 
 export type BaseInsightsOptions = TimelineOptions & {
   /** A stretch on one feature counts as a focus block from this many minutes. Default 25. */
@@ -76,27 +77,26 @@ export type BaseInsights = {
   };
 };
 
-/** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
-const MARGIN = minutes(180);
 const ATTENTION = new Set(['discovery', 'testing', 'reviewing', 'steering']);
 
 /**
  * The original Insights numbers over a span of local days, usually several weeks.
  * Each day is derived from the events around it only, so the cost grows with the
- * span, not with its square. `inputs.events` should cover the span plus a few hours
+ * span, not with its square. Pass `context` to share the days with other modules. `inputs.events` should cover the span plus a few hours
  * before it; `inputs.stageChanges` should hold each feature's whole history.
  */
 export function baseInsights(
   days: readonly string[],
   inputs: TimelineInputs,
   options: BaseInsightsOptions = {},
+  context?: DerivationContext,
 ): BaseInsights {
+  const ctx = contextFor(inputs, context);
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
   const timeZone = options.timeZone ?? systemTimeZone();
-  const dayBounds = days.map((d) => localDayBounds(d, timeZone));
+  const dayBounds = days.map((d) => ctx.bounds(d, timeZone));
   const blockMin = minutes(options.focusBlockMinutes ?? 25);
   const projectOf = new Map(inputs.features.map((f) => [f.id, f.project_id ?? null]));
-  const timed = inputs.events.map((e) => ({ e, at: toMs(e.occurred_at) }));
 
   const byDay: DayInsight[] = [];
   const projects = new Map<string | null, ProjectInsight>();
@@ -119,8 +119,7 @@ export function baseInsights(
       byDay.push({ day, trackedMs: 0, attentionMs: 0, blockedMs: 0, finished: 0 });
       return;
     }
-    const events = timed.filter((t) => t.at >= bounds.start - MARGIN && t.at < bounds.end + MARGIN).map((t) => t.e);
-    const derived = deriveDay(day, { ...inputs, events }, options);
+    const derived = ctx.day(day, options);
     const end = Math.min(bounds.end, now);
     const row: DayInsight = { day, trackedMs: 0, attentionMs: 0, blockedMs: 0, finished: 0 };
 

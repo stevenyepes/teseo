@@ -47,3 +47,5 @@ export { concurrencyCeiling } from './concurrency';
 export type { CeilingLevel, ConcurrencyCeiling, ConcurrencyOptions } from './concurrency';
 export { outcomes } from './outcomes';
 export type { Outcomes, OutcomesOptions } from './outcomes';
+export { createDerivationContext } from './context';
+export type { DerivationContext } from './context';
