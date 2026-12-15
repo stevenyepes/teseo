@@ -171,11 +171,25 @@ describe('flow', () => {
     expect(f.bounceBackRate).toBe(0.5);
     expect(f.untestedShare).toBe(0.5);
     expect(f.humanFlowEff).toBe(0);
+    expect(f.finished).toBe(2);
+    expect(f.cycles).toBe(2);
+  });
+
+  it('counts a finished feature with no cycle start as finished but not as a cycle', () => {
+    const stageChanges = [change('a', 'idea', 'orchestrating', '08:00'), change('a', 'orchestrating', 'done', '11:00')];
+    // b's only move is its Done: no start, so no efficiency.
+    stageChanges.push(change('b', 'testing', 'done', '12:00'));
+    const features = [feature('a', 'done'), feature('b', 'done')];
+    const f = flow([DAY], inputs({ features, stageChanges }), OPTIONS);
+    expect(f.finished).toBe(2);
+    expect(f.cycles).toBe(1);
   });
 
   it('returns nulls for ratios over a span with nothing finished', () => {
     const f = flow(span(7), inputs({ features: [feature('a')] }), OPTIONS);
     expect(f).toEqual({
+      finished: 0,
+      cycles: 0,
       wipAvg: 1,
       throughputPerWeek: 0,
       humanFlowEff: null,
@@ -183,6 +197,7 @@ describe('flow', () => {
       bounceBackRate: null,
       untestedShare: null,
       reviewQueue: [],
+      reviewQueueDays: 0,
       reviewQueueGrowing: null,
     });
   });
@@ -342,6 +357,9 @@ describe('flow review queue', () => {
       elapsed = Math.min(elapsed, performance.now() - started);
     }
     expect(f.reviewQueue.length).toBe(60);
+    expect(f.reviewQueueDays).toBe(60);
+    expect(f.finished).toBe(180);
+    expect(f.cycles).toBe(180);
     expect(f.throughputPerWeek).toBe(15);
     // CI runners are slower and share CPU; the CI bound only catches a blow-up, not drift.
     expect(elapsed).toBeLessThan(process.env.CI ? 1000 : 200);

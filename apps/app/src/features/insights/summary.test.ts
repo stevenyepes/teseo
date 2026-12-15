@@ -1,24 +1,16 @@
 import { describe, expect, it } from '@jest/globals';
 
-import type { Insights } from '@/timeline';
+import { insights as derive, type Insights } from '@/timeline';
 
 import { blockedSummary, formatDays, formatTimes } from './summary';
 
 const HOUR = 3_600_000;
 const MIN = 60_000;
 
+/** An empty span's insights with the given tracked time and blocked figures. */
 function insights(trackedMs: number, blocked: Partial<Insights['blocked']> = {}): Insights {
-  return {
-    byDay: [],
-    trackedMs,
-    attentionMs: 0,
-    blocked: { totalMs: 0, waits: 0, answered: 0, medianMs: null, p90Ms: null, peak: 0, ...blocked },
-    agentRunMs: 0,
-    leverage: null,
-    switching: { switches: 0, perTrackedHour: null, focusBlocks: 0, longestBlockMs: 0 },
-    projects: [],
-    flow: { finished: 0, cycles: 0, cycleMedianMs: null, cycleP80Ms: null, stalled: [] },
-  };
+  const empty = derive([], { events: [], features: [], stageChanges: [], testingSessions: [], overrides: [] });
+  return { ...empty, trackedMs, blocked: { ...empty.blocked, ...blocked } };
 }
 
 describe('blockedSummary', () => {

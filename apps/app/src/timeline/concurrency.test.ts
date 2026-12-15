@@ -190,6 +190,17 @@ describe('concurrencyCeiling', () => {
     expect(c.ceiling).toEqual(ceiling);
   });
 
+  it('names no ceiling when blocked time rises by the ratio but only by a few minutes an hour', () => {
+    // One-minute waits: blocked time and missed signal grow with each agent, but only a little.
+    const c = concurrencyCeiling(days(3), inputs({ events: spanWith([1, 1, 1]) }), OPTIONS);
+    const [one, two] = [level(c.byAgents, 1), level(c.byAgents, 2)];
+    expect(one.enough && two.enough).toBe(true);
+    expect(two.blockedPerHour!).toBeGreaterThanOrEqual(1.5 * one.blockedPerHour!);
+    expect(two.blockedPerHour! - one.blockedPerHour!).toBeLessThan(5 * MIN);
+    expect(two.missedSignalMinPerHour! - one.missedSignalMinPerHour!).toBeLessThan(2);
+    expect(c.ceiling).toBeNull();
+  });
+
   it('counts 5 agents as level 4, and a fresh unprompted session as no agent', () => {
     const events = [
       ...block({ day: DAY, agents: 5, from: '09:00', hours: 2, wait: 5 }),

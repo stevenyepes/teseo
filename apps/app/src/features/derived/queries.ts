@@ -5,7 +5,7 @@
  */
 export const TIMELINE_EVENTS_SQL = `
   SELECT id, kind, session_id, repo_path, branch, occurred_at, repo_key, agent_id, machine, machine_id,
-    tool, model, agent_type, detail, label, in_flight, worktree_path
+    tool, model, agent_type, detail, label, in_flight, worktree_path, permission_mode, effort
   FROM agent_events
   WHERE occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at`;
 export const TIMELINE_FEATURES_SQL = `
@@ -23,12 +23,25 @@ export const TIMELINE_OVERRIDES_SQL = `
   FROM timeline_overrides
   WHERE kind = 'reassign_session' OR (starts_at <= ? AND ends_at >= ?)`;
 
+/**
+ * I.13: the earliest move out of Idea of any feature moved to Done in [from, to], so
+ * Insights can load events back to the start of those features' cycles (`flow()`'s
+ * efficiencies). A feature's cycle starts at or after its first move out of Idea.
+ */
+export const EARLIEST_CYCLE_START_SQL = `
+  SELECT MIN(changed_at) AS start FROM feature_stage_changes
+  WHERE to_stage IS NOT NULL AND to_stage <> 'idea'
+    AND feature_id IN (
+      SELECT feature_id FROM feature_stage_changes WHERE to_stage = 'done' AND changed_at >= ? AND changed_at <= ?
+    )`;
+
 /** When each feature was last opened on this device (id is the feature id). */
 export const FEATURE_VIEWS_SQL = `SELECT id, seen_at FROM feature_views`;
 
 /** V2.13 inputs: every PR and its events (a few per PR), and review sessions overlapping the range. */
 export const TIMELINE_PULL_REQUESTS_SQL = `
-  SELECT id, project_id, provider, number, url, title, head_branch, state, is_draft, created_at, updated_at, merged_at, closed_at
+  SELECT id, project_id, provider, number, url, title, head_branch, state, is_draft, created_at, updated_at, merged_at, closed_at,
+    additions, deletions, changed_files, commits, review_comments, merge_commit_sha, reverts_number
   FROM pull_requests`;
 export const TIMELINE_PR_EVENTS_SQL = `SELECT id, pull_request_id, kind, occurred_at FROM pr_events ORDER BY occurred_at`;
 export const TIMELINE_REVIEWS_SQL = `
