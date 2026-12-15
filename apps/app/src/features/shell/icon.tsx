@@ -11,6 +11,7 @@ const SF: Partial<Record<AndroidSymbol, SFSymbol>> = {
   radio_button_unchecked: 'circle',
   route: 'point.topleft.down.to.point.bottomright.curvepath',
   calendar_view_week: 'calendar',
+  insights: 'chart.line.uptrend.xyaxis',
   add: 'plus',
   folder: 'folder',
   arrow_back: 'chevron.left',

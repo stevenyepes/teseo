@@ -16,7 +16,7 @@ import { NAV_ITEMS } from './nav';
 
 export const SIDE_RAIL_WIDTH = 248;
 
-/** Wide widths (web, tablets): New idea, the four destinations, then the projects. */
+/** Wide widths (web, tablets): New idea, the five destinations, then the projects. */
 export function SideRail() {
   const colors = useColors();
   const openCapture = useOpenCapture();
