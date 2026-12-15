@@ -17,15 +17,3 @@ export function mad(values: readonly number[]): number | null {
   const m = median(values);
   return m === null ? null : median(values.map((v) => Math.abs(v - m)));
 }
-
-/** Small seeded generator (mulberry32), uniform in [0, 1). Same as `experiment.ts`'s. */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}

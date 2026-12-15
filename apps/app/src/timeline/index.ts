@@ -35,6 +35,14 @@ export { baseInsights } from './insightsBase';
 export type { BaseInsights, BaseInsightsOptions } from './insightsBase';
 export { levelInterval, rankCards } from './ranking';
 export type { CardKey, Direction, LevelInterval, LevelIntervalOptions, RankedCard, RankingOptions } from './ranking';
+export { experimentResult, planDays } from './experiment';
+export type {
+  Condition,
+  ExperimentDay,
+  ExperimentOptions,
+  ExperimentResult,
+  PlanOptions,
+} from './experiment';
 export { concurrencyCeiling } from './concurrency';
 export type { CeilingLevel, ConcurrencyCeiling, ConcurrencyOptions } from './concurrency';
 export { outcomes } from './outcomes';

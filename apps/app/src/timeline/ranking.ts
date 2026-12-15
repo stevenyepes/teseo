@@ -1,10 +1,11 @@
 import { type ConcurrencyCeiling, concurrencyCeiling, type ConcurrencyOptions } from './concurrency';
 import type { TimelineInputs } from './deriveTimeline';
+import { mulberry32 } from './experiment';
 import { type Flow, flow } from './flow';
 import { type BaseInsights, baseInsights, type BaseInsightsOptions } from './insightsBase';
 import { addDays, daySlots, FLIGHT_LEVELS, type FlightLevel, type MetricsOptions, type Slot } from './metrics';
 import { type Outcomes, outcomes } from './outcomes';
-import { mad, median, mulberry32, percentile } from './stats';
+import { mad, median, percentile } from './stats';
 import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
 
 export type CardKey =
