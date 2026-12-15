@@ -46,7 +46,8 @@ const REFRESH_MS = 5 * 60_000;
 
 /**
  * What several weeks of raw facts say. The lead follows `insights().cards` (the first
- * card with enough data, ending in its decision); with none, blocked time leads as before.
+ * card with enough data that moved from your usual, ending in its decision); with none,
+ * blocked time leads as before.
  * Every card shows its n, says "No reading yet" when thin, labels each figure effort,
  * output or outcome, and sets each speed figure beside its counter-metric.
  */

@@ -273,18 +273,17 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
       .toEqual([{ day: today, rating: 4 }]);
   });
 
-  await test.step('Insights leads with a ranked card and shows the new cards', async () => {
+  await test.step('Insights leads with a changed card or blocked time, and shows the new cards', async () => {
     await page.getByRole('tab', { name: /Insights/ }).click();
-    // A ranked lead, not the fallback (blocked hours with no comparison). Which card leads
-    // is not pinned: every card here is about its usual, so the largest tiny deviation wins
-    // (in CI it was leverage, from the few seconds the hook session ran). A ranked lead's
-    // sentence compares with your usual and then gives its decision.
-    await expect(page.getByText(/agent hours stopped on you ·/)).toHaveCount(0);
-    // The lead sentence is the screen's only live region that mentions your usual (card
-    // statuses are not live regions, the experiment card's live region never says it).
-    const leadSentence = page.locator('[aria-live="polite"]').filter({ hasText: /your usual/ });
-    await expect(leadSentence).toHaveCount(1);
-    await expect(leadSentence).toHaveText(/your usual.*\. \S.*\.$/);
+    // Only a card that moved away from your usual leads; with none, blocked time leads. In
+    // CI every card here is about its usual, so expect the blocked lead, but accept a changed
+    // card (its sentence compares with your usual and ends in a decision). A card that did
+    // not move never leads.
+    const changedLead = page
+      .locator('[aria-live="polite"]')
+      .filter({ hasText: /your usual.*\. (Try|Keep) .*\.$/ });
+    await expect(page.getByText(/agent hours stopped on you ·/).or(changedLead)).toBeVisible();
+    await expect(page.getByText(/That is about your usual, so nothing to change/)).toHaveCount(0);
     // Presence rows exist, so no note that attention is estimated.
     await expect(page.getByText(/No presence data in this span/)).toHaveCount(0);
     for (const heading of ['CONCURRENCY CEILING', 'OUTCOMES', 'PERMISSIONS', 'SINGLE VERSUS MULTI']) {

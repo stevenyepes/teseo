@@ -101,12 +101,24 @@ describe('decisionSentence', () => {
 });
 
 describe('leadCard', () => {
-  it('takes the first card with enough data', () => {
+  it('takes the first card with enough data that moved from your usual', () => {
     const cards = [
-      card('flow', { enough: true, value: 2 * 24 * HOUR }),
-      card('blocked', { enough: true, value: MIN }),
+      card('flow', { enough: true, value: 2 * 24 * HOUR, direction: 'worse' }),
+      card('blocked', { enough: true, value: MIN, direction: 'better' }),
     ];
     expect(leadCard(cards)?.key).toBe('flow');
+  });
+
+  it('skips cards that are about your usual', () => {
+    const cards = [
+      card('leverage', { enough: true, value: 0.01, direction: 'same' }),
+      card('blocked', { enough: true, value: MIN, direction: 'worse' }),
+    ];
+    expect(leadCard(cards)?.key).toBe('blocked');
+  });
+
+  it('is null when every card with enough data is about your usual', () => {
+    expect(leadCard([card('leverage', { enough: true, value: 0.01, direction: 'same' })])).toBeNull();
   });
 
   it('is null when no card has enough data', () => {

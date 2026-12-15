@@ -85,9 +85,13 @@ export function decisionSentence(card: RankedCard, ceiling?: ConcurrencyCeiling)
   return DECISIONS[card.decision] ?? null;
 }
 
-/** The lead card: the first with enough data (`rankCards` puts those first). Null when none has. */
+/**
+ * The lead card: the first with enough data that moved away from your usual (`rankCards`
+ * puts enough cards first, largest deviation first). Null when none moved, so blocked time
+ * leads as before instead of a card saying "nothing to change".
+ */
 export function leadCard(cards: readonly RankedCard[]): RankedCard | null {
-  return cards.find((c) => c.enough && c.value !== null) ?? null;
+  return cards.find((c) => c.enough && c.value !== null && (c.direction === 'better' || c.direction === 'worse')) ?? null;
 }
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
