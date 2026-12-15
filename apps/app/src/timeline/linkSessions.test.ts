@@ -3,7 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import { linkSessions, linkWork } from './linkSessions';
 import type { EventRow, FeatureBranchRow, FeatureRow, OverrideRow, ProjectRow } from './types';
 
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 
 function feature(id: string, fields: Partial<FeatureRow> = {}): FeatureRow {
   return {
@@ -74,7 +74,7 @@ const cases: Case[] = [
   },
   {
     name: 'rule 1: same branch in another repo does not match',
-    events: [event('s', 'main', T, '/Users/steven/Projects/orfeo')],
+    events: [event('s', 'main', T, '/Users/me/Projects/orfeo')],
     features: [started],
     expected: null,
   },
@@ -302,7 +302,7 @@ describe('linkWork', () => {
   });
 
   it('falls back to the repo folder for v1 rows and projects without a repo key', () => {
-    const orfeo = link([event('s', 'main', T, '/Users/steven/Projects/orfeo')], []);
+    const orfeo = link([event('s', 'main', T, '/Users/me/Projects/orfeo')], []);
     expect(orfeo.projects.get('s')).toBe('p-orfeo');
     // A project with a repo key is found by key only, not by its folder name.
     const v1Row = link([event('s', 'main', T)], []);
@@ -323,7 +323,7 @@ describe('linkWork', () => {
   });
 
   it('outside git there is no project', () => {
-    const { features, projects } = link([event('s', null, T, '/Users/steven/Downloads')], []);
+    const { features, projects } = link([event('s', null, T, '/Users/me/Downloads')], []);
     expect(features.get('s')).toBeNull();
     expect(projects.get('s')).toBeNull();
   });

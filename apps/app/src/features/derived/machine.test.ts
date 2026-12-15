@@ -5,7 +5,7 @@ import { machineLabel, machineLabels } from './machine';
 describe('machineLabel', () => {
   it('shows the short hostname', () => {
     expect(machineLabel({ machine: 'STVCloudCachy' })).toBe('STVCloudCachy');
-    expect(machineLabel({ machine: 'Stevens-MacBook-Pro.local' })).toBe('Stevens-MacBook-Pro');
+    expect(machineLabel({ machine: 'My-MacBook-Pro.local' })).toBe('My-MacBook-Pro');
     expect(machineLabel({ machine: 'vdi-042.corp.example.com' })).toBe('vdi-042');
     expect(machineLabel({ machine: '  ' })).toBeNull();
     expect(machineLabel({ machine: null })).toBeNull();

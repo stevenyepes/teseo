@@ -7,7 +7,7 @@ import { featureTotals, formatHours, formatLeadHours } from './totals';
 
 // Bogota (UTC-5, no DST) so fixtures read like wall-clock days.
 const TZ = 'America/Bogota';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const at = (day: string, clock: string) => new Date(`${day}T${clock}:00-05:00`).toISOString();
 
 function feature(id: string, stage: string, branch: string): FeatureRow {

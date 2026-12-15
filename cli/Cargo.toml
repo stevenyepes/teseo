@@ -3,7 +3,7 @@ name = "teseo-cli"
 version = "0.1.0"
 edition = "2024"
 description = "Captures agent and git events for Teseo"
-license = "UNLICENSED"
+license = "MIT"
 publish = false
 
 [[bin]]
