@@ -22,7 +22,7 @@ import type {
 
 // Fixtures are in Bogota wall-clock time (UTC-5, no DST).
 const TZ = 'America/Bogota';
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const OPTIONS: ExperimentOptions = {
   timeZone: TZ,
   now: '2027-01-01T00:00:00Z',

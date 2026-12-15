@@ -8,7 +8,7 @@ import type { EventRow, FeatureRow, PrEventRow, PullRequestRow, StageChangeRow, 
 // Fixtures are in Bogota wall-clock time (UTC-5, no DST).
 const TZ = 'America/Bogota';
 const DAY = '2026-12-07'; // a Monday
-const REPO = '/Users/steven/Projects/teseo';
+const REPO = '/Users/me/Projects/teseo';
 const OPTIONS: TimelineOptions = { timeZone: TZ, now: '2027-06-01T00:00:00Z' };
 const MIN = 60_000;
 

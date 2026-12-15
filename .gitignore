@@ -12,3 +12,16 @@ node_modules/
 # Local env and personal Claude instructions
 .env*.local
 CLAUDE.local.md
+
+# Secrets and keys that must never be committed. Example files stay tracked.
+.env
+.env.*
+!.env.example
+*.p12
+*.pem
+*.key
+signing_keys.json
+
+# Claude Code: personal settings and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/

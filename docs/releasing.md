@@ -6,11 +6,11 @@ Teseo runs in three environments. You work in dev, a merge to `main` ships beta,
 | --- | --- | --- | --- |
 | Backend | Local Docker stack (`npm run backend:start`) | Supabase `teseo-beta` + PowerSync instance 2 | Supabase `teseo` + PowerSync instance 1 |
 | Android app | `dev.stevenyepes.teseo.dev`, "Teseo Dev" (dev client) | `dev.stevenyepes.teseo.beta`, "Teseo Beta" | `dev.stevenyepes.teseo`, "Teseo" |
-| Web | `localhost:8081` | `https://teseo-beta.cluster.stvcloud.dev` | `https://teseo.cluster.stvcloud.dev` |
+| Web | `localhost:8081` | `https://<beta-web-host>` | `https://<prod-web-host>` |
 | Ships when | You save a file | CI passes on a push to `main` | You run **Promote to prod** |
 | Hosted smoke test | n/a | Daily | After each prod release |
 
-The cluster sites only load on the home network. The Android apps sync through the cloud from anywhere.
+The web sites run on a private, self-hosted cluster. The Android apps sync through the cloud from anywhere.
 
 ## How a change ships
 
@@ -37,10 +37,10 @@ Follow [hosting.md](hosting.md) steps 1 to 4 again, with these changes:
 
 - The Supabase project is named `teseo-beta`. Save its database password in your password manager.
 - In PowerSync, add a second instance (the free plan allows two) and connect it to `teseo-beta`.
-- In Supabase **Authentication → URL Configuration**, set the Site URL to `https://teseo-beta.cluster.stvcloud.dev`. Add it and `http://localhost:8081` to **Redirect URLs**.
+- In Supabase **Authentication → URL Configuration**, set the Site URL to `https://<beta-web-host>`. Add it and `http://localhost:8081` to **Redirect URLs**.
 - In **Authentication → Users**, create your own account and the E2E test user. The test user needs the **same email and password as in prod**, because the smoke test uses one pair of secrets for both. Then turn off sign-ups.
 
-In the prod project, set the Site URL to `https://teseo.cluster.stvcloud.dev` and add it to **Redirect URLs**.
+In the prod project, set the Site URL to `https://<prod-web-host>` and add it to **Redirect URLs**.
 
 ### 2. GitHub variables (public values)
 
@@ -89,16 +89,16 @@ Then move `teseo-upload.jks` into your password manager and delete the copy on d
 
 ### 5. Web image
 
-After the first **Release beta** run, open the `teseo-web` package on GitHub (**Profile → Packages → teseo-web → Package settings**) and change its visibility to **Public**. It holds only the static bundle and the public keys. The cluster then pulls it without credentials, as it does for demeteo-hub.
+After the first **Release beta** run, open the `teseo-web` package on GitHub (**Profile → Packages → teseo-web → Package settings**) and change its visibility to **Public**. It holds only the static bundle and the public keys. The cluster then pulls it without credentials.
 
 ### 6. The cluster
 
-The `teseo` and `teseo-beta` folders in Talos-Flux-Fleet (`clusters/talos-prd/`) deploy the image with Flux image automation. Both sites are served behind `tls-cluster-gateway`.
+A separate GitOps repository deploys `teseo` and `teseo-beta` with Flux image automation, which picks up new image tags. Any host that can run a container on port 8080 works the same way.
 
 ### 7. The phone
 
 1. Install [Obtainium](https://github.com/ImranR98/Obtainium) (from its GitHub releases or F-Droid).
-2. Create a fine-grained GitHub token with read-only **Contents** access to `stevenyepes/teseo`. Obtainium needs it because the repo is private. In Obtainium **Settings → GitHub**, paste it.
+2. Optional: if the repo is private, create a fine-grained GitHub token with read-only **Contents** access to it and paste it in Obtainium **Settings → GitHub**.
 3. Add the app twice, both times with source `https://github.com/stevenyepes/teseo`:
    - **Teseo Beta:** turn on **Include prereleases** and set **Filter APKs by regular expression** to `teseo-beta-`.
    - **Teseo:** leave prereleases off and set **Filter APKs by regular expression** to `^teseo-\d`.
