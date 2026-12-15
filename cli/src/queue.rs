@@ -43,6 +43,14 @@ pub struct Paths {
     pub token_queue: PathBuf,
     /// Token rows taken from the queue that the server has not acknowledged yet.
     pub token_outbox: PathBuf,
+    /// Desktop presence rows waiting for a sync; `teseo presence` rewrites its open row here.
+    pub presence_queue: PathBuf,
+    /// Held while the presence queue is read or rewritten.
+    pub presence_lock: PathBuf,
+    /// The open presence row, so a restarted service can close it and continue from it.
+    pub presence_state: PathBuf,
+    /// Held for as long as a `teseo presence` service runs.
+    pub presence_instance: PathBuf,
 }
 
 impl Paths {
@@ -75,6 +83,10 @@ impl Paths {
             transcript_offsets: sibling("transcripts.offsets.json"),
             token_queue: sibling("tokens.jsonl"),
             token_outbox: sibling("tokens.outbox.jsonl"),
+            presence_queue: queue.with_file_name("presence-queue.jsonl"),
+            presence_lock: queue.with_file_name("presence-queue.lock"),
+            presence_state: queue.with_file_name("presence-state.json"),
+            presence_instance: queue.with_file_name("presence.lock"),
             queue,
         }
     }

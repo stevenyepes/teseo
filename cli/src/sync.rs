@@ -45,6 +45,8 @@ pub struct PostgrestUploader {
     anon_key: String,
     access_token: String,
     agent: Agent,
+    /// `ignore-duplicates` for append-only rows, `merge-duplicates` for rows that change.
+    resolution: &'static str,
 }
 
 impl PostgrestUploader {
@@ -56,6 +58,20 @@ impl PostgrestUploader {
     /// Uploads `token_usage` (V2.8 migration).
     pub fn tokens(config: &Config, access_token: String) -> Self {
         Self::for_table(config, access_token, "token_usage", crate::tokens::COLUMNS)
+    }
+
+    /// Upserts `presence_intervals` (I.1 migration): the open row comes back with a later
+    /// `ended_at`, so existing ids are updated.
+    pub fn presence(config: &Config, access_token: String) -> Self {
+        Self {
+            resolution: "merge-duplicates",
+            ..Self::for_table(
+                config,
+                access_token,
+                "presence_intervals",
+                crate::presence::COLUMNS,
+            )
+        }
     }
 
     fn for_table(config: &Config, access_token: String, table: &str, columns: &str) -> Self {
@@ -72,6 +88,7 @@ impl PostgrestUploader {
             anon_key: config.anon_key.clone(),
             access_token,
             agent,
+            resolution: "ignore-duplicates",
         }
     }
 }
@@ -88,6 +105,12 @@ impl crate::tokens::TokenUploader for PostgrestUploader {
     }
 }
 
+impl crate::presence::PresenceUploader for PostgrestUploader {
+    fn upload(&mut self, batch: &[crate::presence::PresenceRow]) -> Result<()> {
+        self.post(batch)
+    }
+}
+
 impl PostgrestUploader {
     fn post<T: serde::Serialize>(&mut self, batch: &[T]) -> Result<()> {
         let response = self
@@ -95,7 +118,10 @@ impl PostgrestUploader {
             .post(&self.url)
             .header("apikey", &self.anon_key)
             .header("Authorization", &format!("Bearer {}", self.access_token))
-            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .header(
+                "Prefer",
+                &format!("resolution={},return=minimal", self.resolution),
+            )
             .send_json(batch)
             .context("could not reach Supabase")?;
         let status = response.status().as_u16();
@@ -131,6 +157,9 @@ pub struct Report {
     pub tokens: crate::tokens::TokenReport,
     /// Why token counts didn't upload this time, if they didn't; they stay queued.
     pub token_error: Option<String>,
+    pub presence: crate::presence::PresenceReport,
+    /// Why desktop presence rows didn't upload this time, if they didn't; they stay queued.
+    pub presence_error: Option<String>,
 }
 
 /// Moves the queue into the outbox, then uploads the outbox batch by batch,
@@ -201,7 +230,8 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
     // Nothing to upload and no PR poll due: no need to touch the network.
     let poll_due = queue::slot_free(&paths.pr_poll_stamp, SystemTime::now(), PR_POLL_INTERVAL);
     let has_tokens = crate::tokens::pending(paths);
-    if !has_events && !has_tokens && !poll_due {
+    let has_presence = crate::presence::pending(paths);
+    if !has_events && !has_tokens && !has_presence && !poll_due {
         return Ok(Some(Report::default()));
     }
     let token = auth::access_token(&config_path, &mut config)
@@ -232,10 +262,19 @@ pub fn run(paths: &Paths) -> Result<Option<Report>> {
 
     // Token counts, after the events. A failure leaves them queued for the next sync.
     if has_tokens {
-        let result = upload_tokens(paths, &mut store, &config, token);
+        let result = upload_tokens(paths, &mut store, &config, token.clone());
         match result {
             Ok(tokens) => report.tokens = tokens,
             Err(err) => report.token_error = Some(format!("{err:#}")),
+        }
+    }
+
+    // Desktop presence, after events and tokens. A failure leaves the rows queued.
+    if has_presence {
+        let mut uploader = PostgrestUploader::presence(&config, token.clone());
+        match crate::presence::upload(paths, &mut uploader) {
+            Ok(presence) => report.presence = presence,
+            Err(err) => report.presence_error = Some(format!("{err:#}")),
         }
     }
 
@@ -511,5 +550,34 @@ mod tests {
         );
         assert_eq!(msg, "Supabase rejected the upload: JWT expired (HTTP 401)");
         assert!(postgrest_error(502, "<html>").contains("HTTP 502"));
+    }
+
+    #[test]
+    fn presence_rows_upsert_while_events_and_tokens_only_insert() {
+        let config = Config {
+            supabase_url: "http://localhost:54321/".into(),
+            anon_key: "anon".into(),
+            user_id: "u".into(),
+            email: "me@example.com".into(),
+            refresh_token: "r".into(),
+            access_token: None,
+            expires_at: None,
+            github_token: None,
+        };
+        let presence = PostgrestUploader::presence(&config, "t".into());
+        assert_eq!(presence.resolution, "merge-duplicates");
+        assert_eq!(
+            presence.url,
+            "http://localhost:54321/rest/v1/presence_intervals?on_conflict=id\
+             &columns=id,machine_id,source,state,started_at,ended_at"
+        );
+        assert_eq!(
+            PostgrestUploader::new(&config, "t".into()).resolution,
+            "ignore-duplicates"
+        );
+        assert_eq!(
+            PostgrestUploader::tokens(&config, "t".into()).resolution,
+            "ignore-duplicates"
+        );
     }
 }

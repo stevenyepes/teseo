@@ -9,9 +9,11 @@ mod ignore;
 mod install;
 mod link;
 mod machine;
+mod presence;
 mod prs;
 mod queue;
 mod rest;
+mod service;
 mod sync;
 mod tokens;
 mod workspace;
@@ -69,6 +71,20 @@ enum Command {
     /// Default branches (main, master, develop, release/*) and folders outside git stay
     /// unassigned. Ignored repos (`teseo ignore`) are skipped.
     Sync,
+    /// Record when this desktop is in use or idle, as a long-lived user service.
+    ///
+    /// Every 30 seconds it reads the OS input idle time (5 minutes without input is idle) and
+    /// queues `active` and `idle` rows for Teseo's presence; it runs `teseo sync` at most every
+    /// 5 minutes. Only times are recorded, never window titles, apps or keystrokes. Exits at
+    /// once when no idle source works. `teseo install-hooks` offers to install it as a service.
+    Presence {
+        /// Seconds between readings.
+        #[arg(long, default_value_t = presence::INTERVAL.as_secs(), value_parser = clap::value_parser!(u64).range(1..=60))]
+        interval: u64,
+        /// Print every reading.
+        #[arg(long, short)]
+        verbose: bool,
+    },
     /// Link this repo and branch to a feature (fuzzy title or slug), moving it from Idea to Discovery.
     /// Without a feature, lists the open features of this repo's project.
     Start {
@@ -118,6 +134,9 @@ enum Command {
         /// Show the changes and stop.
         #[arg(long)]
         dry_run: bool,
+        /// Leave the presence service (systemd user unit or launchd agent) alone.
+        #[arg(long)]
+        no_presence: bool,
         /// The teseo binary the hooks run. Defaults to this binary's path, so agents launched
         /// from the Dock or a GUI app find it without your shell's PATH.
         #[arg(long)]
@@ -225,6 +244,13 @@ fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Sync => sync_command(),
+        Command::Presence { interval, verbose } => presence::serve(
+            &queue::Paths::from_env()?,
+            &presence::Options {
+                interval: std::time::Duration::from_secs(interval),
+                verbose,
+            },
+        ),
         Command::Start { feature } => start_command(&feature.join(" ")),
         Command::Test { done, bug } => {
             let action = match (done, bug) {
@@ -243,6 +269,7 @@ fn run(command: Command) -> Result<()> {
             uninstall,
             yes,
             dry_run,
+            no_presence,
             binary,
         } => install_hooks(InstallOptions {
             claude_code,
@@ -250,6 +277,7 @@ fn run(command: Command) -> Result<()> {
             uninstall,
             yes,
             dry_run,
+            no_presence,
             binary,
         }),
     }
@@ -469,10 +497,20 @@ fn sync_command() -> Result<()> {
     if let Some(err) = &report.token_error {
         eprintln!("teseo: token counts stay queued: {err}");
     }
+    if report.presence.uploaded > 0 {
+        println!("Uploaded {} presence intervals.", report.presence.uploaded);
+    }
+    if let Some(err) = &report.presence_error {
+        eprintln!("teseo: presence intervals stay queued: {err}");
+    }
     if let Some(err) = &report.pull_request_error {
         eprintln!("teseo: pull requests not polled: {err}");
     }
-    if report.uploaded == 0 && prs.pull_requests == 0 && report.tokens.uploaded == 0 {
+    if report.uploaded == 0
+        && prs.pull_requests == 0
+        && report.tokens.uploaded == 0
+        && report.presence.uploaded == 0
+    {
         println!("Nothing to sync.");
     } else if report.uploaded > 0 {
         let plural = if report.uploaded == 1 { "" } else { "s" };
@@ -604,6 +642,7 @@ struct InstallOptions {
     uninstall: bool,
     yes: bool,
     dry_run: bool,
+    no_presence: bool,
     binary: Option<String>,
 }
 
@@ -687,7 +726,48 @@ fn install_hooks(options: InstallOptions) -> Result<()> {
         changes.push((agent, path, new));
     }
 
-    if changes.is_empty() || options.dry_run {
+    // The presence service, offered like the hooks.
+    let mut service_change = None;
+    if let Some(kind) = service::Kind::current().filter(|_| !options.no_presence) {
+        let path = kind.path()?;
+        let old = service::read(&path)?;
+        let new = if options.uninstall {
+            None
+        } else {
+            Some(service::render(
+                kind,
+                &binary,
+                &service::env_overrides(),
+                &service::log_path()?,
+            ))
+        };
+        if old == new {
+            let state = if options.uninstall {
+                "not installed"
+            } else {
+                "up to date"
+            };
+            println!("{}: {} is {state}.", kind.label(), path.display());
+        } else {
+            let verb = match (&old, &new) {
+                (None, _) => "new file",
+                (_, None) => "remove",
+                _ => "changes to",
+            };
+            println!("{}: {verb} {}", kind.label(), path.display());
+            print!(
+                "{}",
+                install::line_diff(
+                    old.as_deref().unwrap_or_default(),
+                    new.as_deref().unwrap_or_default()
+                )
+            );
+            println!();
+            service_change = Some((kind, path, new));
+        }
+    }
+
+    if (changes.is_empty() && service_change.is_none()) || options.dry_run {
         return Ok(());
     }
     if !options.yes {
@@ -711,6 +791,23 @@ fn install_hooks(options: InstallOptions) -> Result<()> {
                 backup.display()
             ),
             None => println!("{}: wrote {}.", agent.label(), path.display()),
+        }
+    }
+    if let Some((kind, path, new)) = &service_change {
+        match new {
+            Some(text) => {
+                service::install(*kind, path, text)?;
+                println!(
+                    "{}: wrote {} and started it. It records input idle times only, and \
+                     uploading them needs the I.1 migration on the server.",
+                    kind.label(),
+                    path.display()
+                );
+            }
+            None => {
+                service::uninstall(*kind, path)?;
+                println!("{}: stopped and removed {}.", kind.label(), path.display());
+            }
         }
     }
     if options.uninstall {
