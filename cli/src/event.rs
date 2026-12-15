@@ -58,6 +58,22 @@ pub struct AgentEvent {
     /// `Stop.background_tasks`); null when the payload has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_flight: Option<u16>,
+    /// The session's permission mode when the hook fired (`default`, `acceptEdits`, `plan`,
+    /// `bypassPermissions`, ...), from Claude Code and Codex payloads. A short code (see
+    /// [`mode_code`]), else null; queue lines from before I.5 have none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "mode_code_field"
+    )]
+    pub permission_mode: Option<String>,
+    /// Claude Code's reasoning effort (`effort.level`: `low`, `medium`, `high`, ...), same rule.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "mode_code_field"
+    )]
+    pub effort: Option<String>,
     /// RFC 3339 timestamp.
     pub occurred_at: String,
 }
@@ -185,6 +201,15 @@ fn from_hook(tool: &str, kind: &str, input: &Value, context: &impl Context) -> V
             .map(|tasks| u16::try_from(tasks.len()).unwrap_or(u16::MAX)),
         _ => None,
     };
+    let permission_mode = input
+        .get("permission_mode")
+        .and_then(Value::as_str)
+        .and_then(mode_code);
+    let effort = input
+        .get("effort")
+        .and_then(|effort| effort.get("level"))
+        .and_then(Value::as_str)
+        .and_then(mode_code);
     // A tool call that committed, pushed or opened a PR becomes those markers instead of
     // a heartbeat. The command is only matched, never stored.
     let kinds = match kind {
@@ -225,6 +250,8 @@ fn from_hook(tool: &str, kind: &str, input: &Value, context: &impl Context) -> V
             detail: detail.clone(),
             label: label.clone(),
             in_flight,
+            permission_mode: permission_mode.clone(),
+            effort: effort.clone(),
             occurred_at: now.clone(),
         })
         .collect()
@@ -323,6 +350,31 @@ fn code(input: &Value, field: &str) -> Option<String> {
             c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '@' | '[' | ']')
         });
     ok.then(|| value.to_owned())
+}
+
+/// The longest permission mode or effort Teseo stores (the column check).
+pub const MODE_MAX_CHARS: usize = 32;
+
+/// `value` when it matches the `agent_events.permission_mode` / `effort` check,
+/// `^[A-Za-z_-]{1,32}$`, else `None`: an unknown mode is kept, anything that could make the
+/// server reject the batch is dropped.
+pub fn mode_code(value: &str) -> Option<String> {
+    let ok = !value.is_empty()
+        && value.len() <= MODE_MAX_CHARS
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '-'));
+    ok.then(|| value.to_owned())
+}
+
+/// Reads a queued mode leniently: anything that isn't a valid code becomes `None`, so one bad
+/// line can neither be dropped as invalid nor block its batch at the server.
+fn mode_code_field<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value.as_ref().and_then(Value::as_str).and_then(mode_code))
 }
 
 /// Environment lookups, behind a trait so tests can fake them.
@@ -832,6 +884,94 @@ mod tests {
         assert!(codex(&subagent, &Fake).is_none());
         assert!(codex(&json!({ "hook_event_name": "Stop" }), &Fake).is_none());
         assert!(codex(&json!("not an object"), &Fake).is_none());
+    }
+
+    #[test]
+    fn records_permission_mode_and_effort_from_fixtures() {
+        let stop = claude(&claude_fixture("stop"), &Fake).unwrap();
+        assert_eq!(stop.permission_mode.as_deref(), Some("default"));
+        assert_eq!(stop.effort.as_deref(), Some("medium"));
+        // Every event of a multi-marker tool call carries them.
+        for event in from_claude_code_hook(&claude_fixture("post_tool_use_git"), &Fake) {
+            assert_eq!(event.permission_mode.as_deref(), Some("default"));
+            assert_eq!(event.effort.as_deref(), Some("medium"));
+        }
+        // A payload without a mode (StopFailure) or without effort (Interrupt) leaves it null.
+        let failed = claude(&claude_fixture("stop_failure"), &Fake).unwrap();
+        assert_eq!(failed.permission_mode, None);
+        assert_eq!(failed.effort.as_deref(), Some("medium"));
+        let interrupted = claude(&claude_fixture("interrupt"), &Fake).unwrap();
+        assert_eq!(interrupted.permission_mode.as_deref(), Some("default"));
+        assert_eq!(interrupted.effort, None);
+
+        // Codex sends a mode and no effort.
+        let codex_stop = codex(&codex_fixture("stop"), &Fake).unwrap();
+        assert_eq!(codex_stop.permission_mode.as_deref(), Some("default"));
+        assert_eq!(codex_stop.effort, None);
+        let subagent = codex(&codex_fixture("subagent_start"), &Fake).unwrap();
+        assert_eq!(
+            subagent.permission_mode.as_deref(),
+            Some("bypassPermissions")
+        );
+        let end = codex(&codex_fixture("session_end"), &Fake).unwrap();
+        assert_eq!(end.permission_mode, None);
+    }
+
+    #[test]
+    fn modes_follow_the_column_pattern() {
+        for (value, ok) in [
+            ("acceptEdits", true),
+            ("dont-ask_now", true),
+            (&*"a".repeat(MODE_MAX_CHARS), true),
+            (&*"a".repeat(MODE_MAX_CHARS + 1), false),
+            ("", false),
+            ("plan mode", false),
+            ("x2", false),
+            ("auto.v2", false),
+            ("é", false),
+        ] {
+            assert_eq!(mode_code(value).is_some(), ok, "{value}");
+        }
+        let mut stop = claude_fixture("stop");
+        stop["permission_mode"] = json!("the user typed this sentence");
+        stop["effort"] = json!({ "level": 3 });
+        let event = claude(&stop, &Fake).unwrap();
+        assert_eq!(event.permission_mode, None);
+        assert_eq!(event.effort, None);
+        // `effort` must be an object with a level; a bare string is not Claude Code's shape.
+        stop["effort"] = json!("high");
+        assert_eq!(claude(&stop, &Fake).unwrap().effort, None);
+    }
+
+    #[test]
+    fn queue_lines_keep_valid_modes_and_drop_bad_ones() {
+        let event = claude(&claude_fixture("stop"), &Fake).unwrap();
+        let line = serde_json::to_string(&event).unwrap();
+        assert!(line.contains(r#""permission_mode":"default""#));
+        assert!(line.contains(r#""effort":"medium""#));
+        assert_eq!(serde_json::from_str::<AgentEvent>(&line).unwrap(), event);
+
+        // Lines from before I.5 have neither field, and nulls never reach the row.
+        let old = r#"{"id":"6f1c2b9e-0000-4000-8000-000000000001","tool":"codex","kind":"agent_stopped","session_id":"s","occurred_at":"2026-12-10T21:00:00Z"}"#;
+        let old: AgentEvent = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (old.permission_mode.as_deref(), old.effort.as_deref()),
+            (None, None)
+        );
+        let row = serde_json::to_string(&old).unwrap();
+        assert!(!row.contains("permission_mode") && !row.contains("effort"));
+
+        // A bad value in the queue becomes null instead of failing the line or the batch.
+        let bad = r#"{"id":"6f1c2b9e-0000-4000-8000-000000000002","tool":"codex","kind":"agent_stopped","session_id":"s","permission_mode":"not a mode","effort":7,"occurred_at":"2026-12-10T21:00:00Z"}"#;
+        let bad: AgentEvent = serde_json::from_str(bad).unwrap();
+        assert_eq!((bad.permission_mode, bad.effort), (None, None));
+        let null = r#"{"id":"6f1c2b9e-0000-4000-8000-000000000003","tool":"codex","kind":"agent_stopped","session_id":"s","permission_mode":null,"occurred_at":"2026-12-10T21:00:00Z"}"#;
+        assert_eq!(
+            serde_json::from_str::<AgentEvent>(null)
+                .unwrap()
+                .permission_mode,
+            None
+        );
     }
 
     #[test]

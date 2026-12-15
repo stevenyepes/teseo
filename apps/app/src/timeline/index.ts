@@ -29,3 +29,5 @@ export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
 export { concurrencyCeiling } from './concurrency';
 export type { CeilingLevel, ConcurrencyCeiling, ConcurrencyOptions } from './concurrency';
+export { outcomes } from './outcomes';
+export type { Outcomes, OutcomesOptions } from './outcomes';
