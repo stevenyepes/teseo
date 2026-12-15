@@ -22,6 +22,10 @@ export type ReviewQueueDay = {
 
 /** Insights 5 and 6 (flow and the review queue) with their counter-metrics. */
 export type Flow = {
+  /** Features whose last move to Done is in the span: the n of the throughput and the two rates. */
+  finished: number;
+  /** Finished features with a cycle start before their Done: the n of the two flow efficiencies. */
+  cycles: number;
   /** Time-weighted features in Discovery, Orchestrating or Testing over the span. */
   wipAvg: number | null;
   /** Finished / weeks in span. */
@@ -36,6 +40,8 @@ export type Flow = {
   untestedShare: number | null;
   /** `waitingOnYou` sampled hourly while present; only days with at least one sample. */
   reviewQueue: ReviewQueueDay[];
+  /** Days with at least one review queue sample (`reviewQueue.length`): the n of the queue figures. */
+  reviewQueueDays: number;
   /** Last-third mean depth > first-third mean depth by 50%; null under 3 sampled days. */
   reviewQueueGrowing: boolean | null;
 };
@@ -185,6 +191,8 @@ export function flow(days: readonly string[], inputs: TimelineInputs, options: T
   const startedDays = span.length;
 
   return {
+    finished,
+    cycles: human.length,
     wipAvg: windowMs > 0 ? wipMs / windowMs : null,
     throughputPerWeek: startedDays > 0 ? finished / (startedDays / 7) : null,
     humanFlowEff: percentile(human, 0.5),
@@ -192,6 +200,7 @@ export function flow(days: readonly string[], inputs: TimelineInputs, options: T
     bounceBackRate: finished > 0 ? bounces / finished : null,
     untestedShare: finished > 0 ? untested / finished : null,
     reviewQueue,
+    reviewQueueDays: reviewQueue.length,
     reviewQueueGrowing:
       third > 0 ? meanDepth(reviewQueue.slice(-third)) > 1.5 * meanDepth(reviewQueue.slice(0, third)) : null,
   };
@@ -287,7 +296,11 @@ function replay(inputs: TimelineInputs, now: number, stageAt: (f: FeatureRow, at
           projects: inputs.projects,
           featureBranches: inputs.featureBranches,
           featureViews: views.filter((v) => toMs(v.seen_at) <= t),
-          pullRequests: prs.filter((pr) => toMs(pr.created_at) <= t).map((pr) => prAt(pr, t)),
+          // Only PRs open at `t` can wait for review; a merged or closed row stays so.
+          pullRequests: prs
+            .filter((pr) => toMs(pr.created_at) <= t)
+            .map((pr) => prAt(pr, t))
+            .filter((pr) => pr.state !== 'merged' && pr.state !== 'closed'),
           prEvents: inputs.prEvents,
         },
       };

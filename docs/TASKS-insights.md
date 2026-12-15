@@ -71,11 +71,13 @@ type ConcurrencyCeiling = {
 concurrencyCeiling(days, inputs, options): ConcurrencyCeiling;
 ```
 
-Ceiling rule: the lowest level L with `enough` whose `blockedPerHour` or `missedSignalMinPerHour` is at least 1.5 times level L−1's (also `enough`). Agents first, then features. Correlational, and the UI says so.
+Ceiling rule: the lowest level L with `enough` whose `blockedPerHour` or `missedSignalMinPerHour` is at least 1.5 times level L−1's (also `enough`) and higher by a minimum absolute rise: 5 blocked minutes per tracked hour, or 2 missed-signal minutes per tracked hour (I.13), so zero to a few seconds names no ceiling. Agents first, then features. Correlational, and the UI says so.
 
 ```ts
 // I.3 timeline/flow.ts — insights 5 and 6, plus their counter-metrics
 type Flow = {
+  finished: number;                   // features whose last move to Done is in the span: the n of throughput and the rates
+  cycles: number;                     // finished features with a cycle start: the n of the two efficiencies
   wipAvg: number | null;              // time-weighted features in Discovery, Orchestrating or Testing over the span
   throughputPerWeek: number | null;   // finished / weeks in span
   humanFlowEff: number | null;        // Attn / cycle time, over finished features (median)
@@ -83,6 +85,7 @@ type Flow = {
   bounceBackRate: number | null;      // bounce-backs on features finished in span / finished
   untestedShare: number | null;       // finished features with no testing session / finished
   reviewQueue: { day: string; maxDepth: number; oldestMs: number }[]; // waitingOnYou sampled hourly while present
+  reviewQueueDays: number;            // days with a sample, the n of the queue figures
   reviewQueueGrowing: boolean | null; // last-third mean depth > first-third mean depth by 50%
 };
 flow(days, inputs, options): Flow;
@@ -159,18 +162,37 @@ Permutation test: exact over admissible assignments (no 3 in a row) when there a
 type CardKey = 'blocked' | 'ceiling' | 'switching' | 'projects' | 'flow' | 'reviewQueue' | 'leverage' | 'outcomes' | 'permissions';
 type RankedCard = {
   key: CardKey;
-  value: number | null;      // the card's headline figure
-  baseline: number | null;   // median of the same figure over the 4 weeks before the span
-  deviation: number | null;  // (value − baseline) / max(MAD, 5% of baseline)
-  enough: boolean;
-  direction: 'better' | 'worse' | 'same' | null;
-  decision: string | null;   // a template key, e.g. 'limit_wip_tomorrow', 'answer_faster', 'review_queue'
+  value: number | null;      // the card's headline figure (table below)
+  n: number;                 // the figure's n: tracked or attention ms, cycles, sampled days or judged features
+  baseline: number | null;   // median of the same figure over the baseline weeks (weeks of 7 days) that have one
+  baselineWeeks: number;     // weeks with a value, the n of the baseline
+  deviation: number | null;  // (value − baseline) / max(MAD, 5% of |baseline|, the card's floor)
+  enough: boolean;           // the figure reached its minimum and at least 2 baseline weeks have a value
+  direction: 'better' | 'worse' | 'same' | null; // same when |deviation| < 1
+  decision: string | null;   // a template key per card and direction; null unless enough and better or worse
 };
-rankCards(span: string[], baseline: string[], inputs, options): RankedCard[]; // enough first, by |deviation|
-levelInterval(weekDays: string[], inputs, options): { level: 1|2|3|4; low: number; high: number }[]; // 90% bootstrap over days of finished per focus hour, seeded
+rankCards(span: string[], baseline: string[], inputs, options): RankedCard[]; // enough first, by |deviation|, ties in card order
+levelInterval(weekDays: string[], inputs, options):
+  { level: 1|2|3|4; estimate: number; low: number; high: number; days: number }[];
+  // 90% percentile bootstrap over days of finished per focus hour (2000 draws, mulberry32 seeded by options.seed, default 1);
+  // only levels with focus time; estimate equals the week view's finishedPerFocusHour; [low, high] widened to contain it
 ```
 
-`insights()` keeps its fields and gains `ceiling`, `flow`, `autonomy`, `outcomes` and `cards` (from `rankCards`), wired in I.13. `useInsights` loads the baseline weeks too.
+| Card | Headline figure | Up is | Minimum | Floor | Decision (worse / better) |
+| --- | --- | --- | --- | --- | --- |
+| `blocked` | blocked ms per tracked hour | worse | 10 tracked h | 1 min | `answer_faster` / `keep_answering` |
+| `ceiling` | blocked ms per tracked hour at the highest level with enough data (else with any), by agents unless the ceiling fell back to features; baseline weeks read at the same level | worse | that level `enough` | 1 min | `cap_agents` / `keep_agent_count` |
+| `switching` | switches per tracked hour | worse | 10 tracked h | 0.1 | `batch_switches` / `keep_focus` |
+| `projects` | top project's share of attention | better | 5 attention h | 0.02 | `narrow_projects` / `keep_project_focus` |
+| `flow` | median cycle time (ms) | worse | 5 cycles | 1 h | `limit_wip_tomorrow` / `keep_wip` |
+| `reviewQueue` | mean of each sampled day's max depth | worse | 5 sampled days | 0.25 | `review_queue` / `keep_reviewing` |
+| `leverage` | agent hours per attention hour | better | 5 attention h | 0.1 | `delegate_longer_turns` / `keep_delegating` |
+| `outcomes` | `postDoneDefectRate` | worse | 5 judged | 0.02 | `test_before_done` / `keep_testing` |
+| `permissions` | `permissionBlockedMs` per tracked hour | worse | 10 tracked h | 1 min | `allow_safe_tools` / `keep_permissions` |
+
+The floor keeps a flat or zero baseline from dividing by zero. Every figure is a rate, so a span of several weeks compares with single baseline weeks.
+
+`insights()` keeps its fields and gains `ceiling`, `autonomy`, `outcomes` and `cards` (from `rankCards` over `options.baselineDays`, default the 28 days before the span); the `flow()` module's fields join the existing `flow` object (both count `finished` and `cycles` the same way). The original body is `baseInsights()` in `insightsBase.ts`. `useInsights` loads the 4 baseline weeks, and events back to the earliest move out of Idea of any feature finished in the baseline or the span, at most 26 weeks before the span (an older cycle's efficiencies undercount).
 
 ## Tasks
 

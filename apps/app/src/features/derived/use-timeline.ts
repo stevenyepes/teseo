@@ -2,6 +2,7 @@ import { useQuery } from '@powersync/react';
 import { useMemo } from 'react';
 
 import {
+  addDays,
   dayView,
   type DayView,
   insights,
@@ -29,6 +30,7 @@ import type {
 } from '@/timeline/types';
 
 import {
+  EARLIEST_CYCLE_START_SQL,
   TIMELINE_CHANGES_SQL,
   TIMELINE_EVENTS_SQL,
   TIMELINE_FEATURE_BRANCHES_SQL,
@@ -144,9 +146,22 @@ export function useWeekMetrics(
   return { metrics, inputs, isLoading };
 }
 
+/** Baseline weeks loaded before an Insights span, for `rankCards`. */
+export const BASELINE_WEEKS = 4;
 /**
- * The Insights numbers for a span of local days (several weeks). Events load for the
- * whole span, and nothing derived is stored: it is worked out again from raw rows.
+ * How far before the span events may load so `flow()` sees the whole cycle of features
+ * finished in the baseline or the span. A cycle that started earlier is cut here: its
+ * flow efficiencies undercount attention and agent time before the bound.
+ */
+export const MAX_CYCLE_LOOKBACK_WEEKS = 26;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The Insights numbers for a span of local days (several weeks), ranked against the
+ * `BASELINE_WEEKS` weeks before it. Events load from the earlier of the baseline's start
+ * and the start of any cycle that finished in the baseline or the span (at most
+ * `MAX_CYCLE_LOOKBACK_WEEKS` before the span). Nothing derived is stored: it is worked
+ * out again from raw rows.
  */
 export function useInsights(
   days: readonly string[],
@@ -155,15 +170,32 @@ export function useInsights(
 ): { insights: Insights; inputs: Inputs; from: number; until: number; isLoading: boolean } {
   const first = days[0];
   const last = days[days.length - 1];
+  const baselineDays = useMemo(
+    () => Array.from({ length: 7 * BASELINE_WEEKS }, (_, i) => addDays(first, i - 7 * BASELINE_WEEKS)),
+    [first],
+  );
   const bounds = useMemo(
-    () => ({ start: localDayBounds(first, timeZone).start, end: localDayBounds(last, timeZone).end }),
-    [first, last, timeZone],
+    () => ({
+      baseline: localDayBounds(baselineDays[0], timeZone).start,
+      start: localDayBounds(first, timeZone).start,
+      end: localDayBounds(last, timeZone).end,
+    }),
+    [baselineDays, first, last, timeZone],
   );
   const until = Math.min(now, bounds.end);
-  const { inputs, isLoading } = useTimelineInputs(bounds.start - LOOKBACK_MS, until);
+  const cycleStart = useQuery<{ start: string | null }>(EARLIEST_CYCLE_START_SQL, [
+    new Date(bounds.baseline).toISOString(),
+    new Date(until).toISOString(),
+  ]);
+  const loadFrom = useMemo(() => {
+    const earliest = Date.parse(cycleStart.data[0]?.start ?? '');
+    const floor = bounds.start - MAX_CYCLE_LOOKBACK_WEEKS * WEEK_MS;
+    return Math.max(floor, Math.min(bounds.baseline, Number.isFinite(earliest) ? earliest : Infinity));
+  }, [cycleStart.data, bounds]);
+  const { inputs, isLoading } = useTimelineInputs(loadFrom - LOOKBACK_MS, until);
   const value = useMemo(
-    () => insights(days, inputs, { timeZone, now: new Date(until) }),
-    [days, inputs, timeZone, until],
+    () => insights(days, inputs, { timeZone, now: new Date(until), baselineDays }),
+    [days, inputs, timeZone, until, baselineDays],
   );
-  return { insights: value, inputs, from: bounds.start, until, isLoading };
+  return { insights: value, inputs, from: bounds.start, until, isLoading: isLoading || cycleStart.isLoading };
 }

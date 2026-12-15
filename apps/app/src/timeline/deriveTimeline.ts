@@ -402,10 +402,19 @@ function subtractIntervals(from: Interval[], remove: Interval[]): Interval[] {
   return out;
 }
 
-/** Stage of a feature at an instant, from its stage changes, else its current stage. */
-function stageLookup(features: readonly FeatureRow[], changes: readonly StageChangeRow[]) {
-  const current = new Map(features.map((f) => [f.id, f.stage]));
-  const byFeature = new Map<string, { at: number; from: string | null; to: string | null }[]>();
+type StageMove = { at: number; from: string | null; to: string | null };
+
+/**
+ * Stage changes by feature, oldest first, kept per changes array: a span of weeks derives
+ * every day from the same array, so it is parsed once, not once per day. Rows and
+ * arrays from the database are never changed in place.
+ */
+const movesByArray = new WeakMap<readonly StageChangeRow[], Map<string, StageMove[]>>();
+
+function movesByFeature(changes: readonly StageChangeRow[]): Map<string, StageMove[]> {
+  const cached = movesByArray.get(changes);
+  if (cached) return cached;
+  const byFeature = new Map<string, StageMove[]>();
   for (const c of changes) {
     if (!c.feature_id) continue;
     const list = byFeature.get(c.feature_id) ?? [];
@@ -413,6 +422,14 @@ function stageLookup(features: readonly FeatureRow[], changes: readonly StageCha
     byFeature.set(c.feature_id, list);
   }
   for (const list of byFeature.values()) list.sort((a, b) => a.at - b.at);
+  movesByArray.set(changes, byFeature);
+  return byFeature;
+}
+
+/** Stage of a feature at an instant, from its stage changes, else its current stage. */
+function stageLookup(features: readonly FeatureRow[], changes: readonly StageChangeRow[]) {
+  const current = new Map(features.map((f) => [f.id, f.stage]));
+  const byFeature = movesByFeature(changes);
 
   return (featureId: string, at: number): string | null => {
     const list = byFeature.get(featureId);

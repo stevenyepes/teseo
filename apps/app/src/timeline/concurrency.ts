@@ -52,8 +52,12 @@ const MARGIN = minutes(180);
 const HOUR = minutes(60);
 const ATTENTION = new Set<TimeState>(['discovery', 'testing', 'reviewing', 'steering']);
 const TRACKED: readonly TimeState[] = ['discovery', 'testing', 'reviewing', 'steering', 'waiting'];
-/** A level counts as a jump when blocked time or missed signal is at least this times the level below. */
+/** A level counts as a jump when blocked time or missed signal is at least this times the level below ... */
 const JUMP = 1.5;
+/** ... and at least this much higher in absolute terms: 5 blocked minutes per tracked hour ... */
+const MIN_BLOCKED_RISE = minutes(5);
+/** ... or 2 missed-signal minutes per tracked hour. */
+const MIN_MISSED_RISE = 2;
 
 /**
  * Insight 2, "your concurrency ceiling": blocked time, missed signal, bounce-backs and
@@ -130,18 +134,19 @@ export function concurrencyCeiling(
 
 /**
  * The lowest level L with enough data whose blocked time or missed signal per hour is
- * at least 1.5 times level L−1's, when L−1 has enough data too. A rate that goes from
- * zero to anything above zero counts; zero to zero does not.
+ * at least 1.5 times level L−1's and also higher by a minimum absolute rise (5 blocked
+ * minutes or 2 missed-signal minutes per tracked hour), when L−1 has enough data too.
+ * So zero to a few seconds per hour names no ceiling.
  */
 function ceilingOf(levels: readonly CeilingLevel[]): FlightLevel | null {
-  const jumped = (now: number | null, before: number | null) =>
-    now !== null && before !== null && now > 0 && now >= JUMP * before;
+  const jumped = (now: number | null, before: number | null, minRise: number) =>
+    now !== null && before !== null && now >= JUMP * before && now - before >= minRise;
   for (let i = 1; i < levels.length; i++) {
     const [below, here] = [levels[i - 1], levels[i]];
     if (!below.enough || !here.enough) continue;
     if (
-      jumped(here.blockedPerHour, below.blockedPerHour) ||
-      jumped(here.missedSignalMinPerHour, below.missedSignalMinPerHour)
+      jumped(here.blockedPerHour, below.blockedPerHour, MIN_BLOCKED_RISE) ||
+      jumped(here.missedSignalMinPerHour, below.missedSignalMinPerHour, MIN_MISSED_RISE)
     ) {
       return here.level;
     }
