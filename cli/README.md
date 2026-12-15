@@ -64,6 +64,7 @@ teseo install-hooks            # Claude Code and Codex, whichever is on this mac
 teseo install-hooks --codex    # only Codex (or --claude-code)
 teseo install-hooks --dry-run  # show the changes only
 teseo install-hooks --uninstall
+teseo install-hooks --no-presence  # hooks only, leave the presence service alone
 ```
 
 It shows a diff of each file and asks before writing (`--yes` skips the question). Other settings and hooks stay as they are, the previous file is kept as `<file>.teseo-backup`, and running it again changes nothing. Teseo's entries are the handlers whose command is `<path>/teseo hook <tool>`: a reinstall updates them in place and removes duplicates, and `--uninstall` removes only them.
@@ -71,6 +72,8 @@ It shows a diff of each file and asks before writing (`--yes` skips the question
 The hooks call this binary by its absolute path, so agents started from the Dock or another GUI app find it without your shell's `PATH`; pass `--binary` to choose another path. Run it from the installed `teseo`, not a `target/` build. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured.
 
 After installing, Codex asks you to trust the new hooks once (`/hooks` in the CLI, **Settings > Hooks** in the app) and skips them until you do. It asks again only if a hook changes, for example when the binary moves. Claude Code picks the hooks up in new sessions.
+
+It also offers the [desktop presence service](#desktop-presence) in the same diff and question: a systemd user unit on Linux, a launchd agent on macOS. `--uninstall` stops and removes it too.
 
 The sections below show what it writes.
 
@@ -163,6 +166,19 @@ Teseo counts tokens per session, subagent and model, and never keeps any text.
 - **Claude Code:** the `Stop`, `SubagentStop` and `SessionEnd` hooks only note the transcript's path in `events.transcripts.jsonl`. `teseo sync` reads each transcript from where it stopped (`events.transcripts.offsets.json`), counts every assistant message once (Claude Code writes one line per content block, each repeating the usage), and queues one row per session or subagent, model and read. Lines it can't read are skipped: the transcript format is not a stable API.
 - **Codex:** the `PostModelRequest` hook (registered by `install-hooks`, async) queues one row per model request from its `token_usage`. OpenAI counts cached input inside `input_tokens`, so the row's `input_tokens` is the uncached part and `cache_read_tokens` the cached part, as Anthropic counts them.
 - Rows wait in `events.tokens.jsonl`, move to `events.tokens.outbox.jsonl` on sync and upload to `token_usage` after the events. Transcript rows have ids made from the session, agent, model and read offset, and Codex rows get theirs in the hook, so a retried upload writes nothing new. Rows of ignored repos are never queued, and rows of hidden projects are dropped before upload.
+
+## Desktop presence
+
+`teseo presence` records when this computer is in use, so Teseo knows whether you were at the desk instead of guessing from the last prompt. It is a long-lived user service, separate from the hooks (which never wait on it).
+
+- **What it reads:** every 30 seconds, the OS input idle time: the time since the last key press or pointer move. 5 minutes or more without input is `idle`, anything less is `active`. It records times only: never window titles, apps or keystrokes.
+- **Idle sources**, the first that answers wins:
+  - Linux: logind's session `IdleHint`/`IdleSinceHint` (`loginctl show-session`), used only once the desktop has set it (GNOME and KDE do, after their own idle delay, so an idle row starts when the desktop went idle); then `org.freedesktop.ScreenSaver.GetSessionIdleTime` (`gdbus`, or `busctl`); then the Wayland `ext-idle-notify-v1` protocol (Hyprland, Sway, niri; version 2 ignores idle inhibitors such as a playing video); then `xprintidle` (X11).
+  - macOS: `HIDIdleTime` from `ioreg -c IOHIDSystem`. Not yet tried on a Mac.
+  - If none works, it says so once and exits 0. `teseo presence --verbose` prints why each source was skipped and every reading; `--interval <seconds>` reads more often, for trying it out.
+- **Rows:** contiguous `active` and `idle` rows for `presence_intervals`, with `source = desktop` and this machine's id. Each row gets a uuid when it starts, and every reading extends its `ended_at`. An idle row starts at the last input, so the active row before it is cut back to that moment. A restart, or a pause of more than two readings (the computer slept), leaves the open row closed at its last write; the next row starts where it stopped after a short pause, or at the current reading (an idle one at the last input) after a long one.
+- **Queue and upload:** rows wait in `presence-queue.jsonl` next to the event queue; the open row is rewritten there in place, and also kept in `presence-state.json` for the next start. `teseo sync` uploads them after events and token counts, upserting by id, and drops a row only when the server has the version in the file, so a row extended during the upload goes up again next time. The service runs `teseo sync` itself at most every 5 minutes, sharing the hooks' throttle (`events.sync.stamp`) and lock. Uploading needs the I.1 migration on the server. Only one `teseo presence` runs per queue (`presence.lock`).
+- **Service:** `teseo install-hooks` writes `~/.config/systemd/user/teseo-presence.service` (started with the graphical session, `systemctl --user status teseo-presence`, logs in `journalctl --user -u teseo-presence`) or `~/Library/LaunchAgents/dev.stevenyepes.teseo.presence.plist` (logs in `~/Library/Logs/teseo-presence.log`), and enables and starts it. `TESEO_QUEUE` and `TESEO_CONFIG`, when set, are copied into it. The Linux unit needs the compositor to export `WAYLAND_DISPLAY` or `DISPLAY` to the systemd user session, as most desktops do.
 
 ## Pull requests
 
