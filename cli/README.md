@@ -143,6 +143,8 @@ Codex has no `Notification` hook, so the event kinds map like this:
 
 Subagent hooks carry the parent's `session_id`, so subagent work counts toward the session that started it. `agent_active` is a heartbeat: it shows the agent (or a subagent or workflow it runs) is still working during long turns. `PostToolUse` runs after every tool call, so its hook is `async` and Codex never waits for it.
 
+Every event also keeps the session's `permission_mode` (Claude Code and Codex, such as `default`, `acceptEdits` or `bypassPermissions`) and Claude Code's `effort` (`effort.level`, such as `medium`) when the hook payload has them. Both are kept only if they match `^[A-Za-z_-]{1,32}$`, so a new mode is stored as is and anything else becomes null. Uploading them needs the I.1 migration on the server.
+
 Codex's `needs_input` is narrower than Claude Code's: it only fires for approvals, not for "waiting for your reply" reminders, and it can fire for a request that an automatic reviewer then approves. Codex gives `SessionEnd` a 1 second timeout; the hook only appends a line to the queue, so it fits.
 
 ## Sync

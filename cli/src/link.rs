@@ -446,6 +446,8 @@ pub fn link_branches(
             detail: None,
             label: None,
             in_flight: None,
+            permission_mode: None,
+            effort: None,
             occurred_at: now.to_owned(),
         })
         .collect();
@@ -584,6 +586,8 @@ mod tests {
             detail: None,
             label: None,
             in_flight: None,
+            permission_mode: None,
+            effort: None,
             occurred_at: NOW.into(),
         }
     }

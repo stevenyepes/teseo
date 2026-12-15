@@ -29,3 +29,5 @@ export { autonomy } from './autonomy';
 export type { Autonomy, AutonomyOptions } from './autonomy';
 export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
+export { outcomes } from './outcomes';
+export type { Outcomes, OutcomesOptions } from './outcomes';

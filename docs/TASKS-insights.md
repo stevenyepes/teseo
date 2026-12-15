@@ -109,10 +109,13 @@ autonomy(days, inputs, options): Autonomy;
 type Outcomes = {
   finished: number;
   defects: number;                    // finished features whose merged PR was reverted, or that left Done, within 14 days
+  judged: number;                     // finished features whose last move to Done is 14+ days before the span ends (or now)
   postDoneDefectRate: number | null;  // defects / finished, only counting features finished 14+ days before the span ends
+  mergedPrs: number;                  // PRs merged in the span, the n of the three below
   prSizeP50: number | null;           // additions + deletions over merged PRs
   commitsPerPr: number | null;
   reviewCommentsPerPr: number | null;
+  modeSessions: number;               // sessions with a permission_mode in the span, the n of the share
   autoApproveShare: number | null;    // sessions whose latest permission_mode is acceptEdits, auto, bypassPermissions or dontAsk / sessions with a mode
   permissionBlockedMs: number;        // blocked time (as insights().blocked) that began with needs_input detail permission_prompt or permission
 };
