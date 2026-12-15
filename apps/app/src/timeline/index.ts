@@ -27,3 +27,5 @@ export { dayView } from './day';
 export type { DaySession, DayView, RouteStretch } from './day';
 export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
+export { outcomes } from './outcomes';
+export type { Outcomes, OutcomesOptions } from './outcomes';
