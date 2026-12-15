@@ -29,9 +29,11 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
 /// The columns we send. Naming them lets PostgREST accept rows where optional
 /// fields are missing, and leaves `owner_id` to its `auth.uid()` default.
 /// The v2 columns need the V2.1 migration on the server, `machine_id` the V2.7 one, and
-/// `label`, `in_flight` and the phase 2 kinds the V2.8 one.
+/// `label`, `in_flight` and the phase 2 kinds the V2.8 one, `permission_mode` and `effort`
+/// the I.1 one. Events queued without a column upload it as null.
 const COLUMNS: &str = "id,tool,kind,session_id,repo_path,repo_key,worktree_path,branch,machine,\
-                       machine_id,agent_id,agent_type,model,detail,label,in_flight,occurred_at";
+                       machine_id,agent_id,agent_type,model,detail,label,in_flight,\
+                       permission_mode,effort,occurred_at";
 
 /// Sends one batch; `Ok` means the server stored (or already had) every row.
 pub trait Uploader {
@@ -465,6 +467,28 @@ mod tests {
         let err = upload_outbox(&paths, &mut fake).unwrap_err();
         assert!(format!("{err:#}").contains("1 still queued"));
         assert_eq!(queue::pending(&paths).unwrap(), 1);
+    }
+
+    #[test]
+    fn old_and_new_queue_lines_upload_together() {
+        let (_dir, paths) = temp_paths();
+        // A line queued by a CLI from before I.5, then one with both fields.
+        let old = r#"{"id":"6f1c2b9e-0000-4000-8000-000000000001","tool":"claude-code","kind":"agent_stopped","session_id":"s","occurred_at":"2026-12-10T21:00:00Z"}"#;
+        std::fs::create_dir_all(paths.queue.parent().unwrap()).unwrap();
+        std::fs::write(&paths.queue, format!("{old}\n")).unwrap();
+        let new = AgentEvent {
+            permission_mode: Some("acceptEdits".into()),
+            effort: Some("high".into()),
+            ..event(2)
+        };
+        queue::append(&paths, &new).unwrap();
+        let mut fake = Fake::default();
+        let report = upload_outbox(&paths, &mut fake).unwrap();
+        assert_eq!((report.uploaded, report.dropped_invalid), (2, 0));
+        let sent = fake.batches.concat();
+        assert_eq!(sent[0].permission_mode, None);
+        assert_eq!(sent[1], new);
+        assert!(COLUMNS.contains(",permission_mode,effort,"));
     }
 
     #[test]
