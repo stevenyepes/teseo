@@ -121,11 +121,13 @@ export type Painted = {
  *   session and no testing is untracked and gets no stretch.
  * - Steven is present within the away threshold after any hook event or testing
  *   toggle, and for the whole of a testing session.
- * - Where presence is recorded the guess gives way (I.9): a minute is covered when a
- *   desktop row (active or idle) or an app row spans it, and in covered minutes he is
- *   present only while a desktop or app row is `active` or a testing or review session
- *   runs. App presence makes him present but assigns no feature, and present time with
- *   no open session stays untracked, as before.
+ * - Where presence is recorded the guess gives way (I.9), per machine: a desktop row
+ *   (active or idle) covers its minutes for its own `machine_id` only. Present = desktop
+ *   `active` rows, app `active` rows, testing and review sessions, and the guess from
+ *   hook events whose machine has no desktop row covering that minute (events with no
+ *   `machine_id`, and testing toggles, are never covered). So an idle desktop on one
+ *   machine does not hide hook activity on another. App presence makes him present but
+ *   assigns no feature, and present time with no open session stays untracked, as before.
  * - Away only when no agent is working and Steven is not present, so a long
  *   agent or subagent run counts as Waiting however quiet it is.
  * - Reviewing comes from `review_sessions` exactly as Testing comes from
@@ -186,8 +188,13 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
   const testing = testingIntervals(inputs.testingSessions, events, away, now);
   const reviewSessions = inputs.reviewSessions ?? [];
   const reviewing = testingIntervals(reviewSessions, events, away, now);
-  const guessed = presenceIntervals(events, [...inputs.testingSessions, ...reviewSessions], [...testing, ...reviewing], away);
-  const presence = withRecordedPresence(guessed, inputs.presence ?? [], [...testing, ...reviewing]);
+  const presence = presenceIntervals(
+    events,
+    [...inputs.testingSessions, ...reviewSessions],
+    [...testing, ...reviewing],
+    away,
+    inputs.presence ?? [],
+  );
   const stageAt = stageLookup(inputs.features, inputs.stageChanges);
 
   const cuts = new Set<number>([bounds.start, windowEnd]);
@@ -329,48 +336,41 @@ function testingIntervals(
 }
 
 function presenceIntervals(
-  events: { at: number }[],
+  events: { at: number; machine_id?: string | null }[],
   sessions: readonly FocusSession[],
   testing: TestingInterval[],
   away: number,
+  rows: readonly PresenceRow[],
 ): Interval[] {
-  const signals = [...events.map((e) => e.at)];
-  for (const s of sessions) signals.push(toMs(s.started_at), toMs(s.ended_at));
-  const raw: Interval[] = signals.filter(Number.isFinite).map((t) => ({ start: t, end: t + away }));
-  raw.push(...testing.map(({ start, end }) => ({ start, end })));
-  raw.sort((a, b) => a.start - b.start);
-
-  const merged: Interval[] = [];
-  for (const i of raw) {
-    const last = merged[merged.length - 1];
-    if (last && i.start <= last.end) last.end = Math.max(last.end, i.end);
-    else merged.push({ ...i });
-  }
-  return merged;
-}
-
-/**
- * The guess outside covered time, and recorded presence inside it: desktop or app
- * `active` rows, plus testing and review sessions, which are presence wherever they are.
- */
-function withRecordedPresence(guessed: Interval[], rows: readonly PresenceRow[], focus: Interval[]): Interval[] {
-  if (rows.length === 0) return guessed;
-  const covered: Interval[] = [];
+  // Recorded presence: what each machine's desktop rows cover, and every active row.
+  const coveredBy = new Map<string, Interval[]>();
   const active: Interval[] = [];
   for (const r of rows) {
     if (r.source !== 'desktop' && r.source !== 'app') continue;
     const start = toMs(r.started_at);
     const end = toMs(r.ended_at);
     if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) continue;
-    covered.push({ start, end });
     if (r.state === 'active') active.push({ start, end });
+    if (r.source === 'desktop' && r.machine_id) {
+      const list = coveredBy.get(r.machine_id) ?? [];
+      list.push({ start, end });
+      coveredBy.set(r.machine_id, list);
+    }
   }
-  if (covered.length === 0) return guessed;
-  return mergeIntervals([
-    ...subtractIntervals(guessed, mergeIntervals(covered)),
-    ...active,
-    ...focus.map(({ start, end }) => ({ start, end })),
-  ]);
+  const covered = new Map([...coveredBy].map(([machine, list]) => [machine, mergeIntervals(list)]));
+
+  // The guess: within the away threshold of a hook event its machine does not cover, or a toggle.
+  const raw: Interval[] = [];
+  for (const e of events) {
+    if (!Number.isFinite(e.at)) continue;
+    const guess = { start: e.at, end: e.at + away };
+    const cover = e.machine_id ? covered.get(e.machine_id) : undefined;
+    raw.push(...(cover ? subtractIntervals([guess], cover) : [guess]));
+  }
+  for (const s of sessions)
+    for (const t of [toMs(s.started_at), toMs(s.ended_at)]) if (Number.isFinite(t)) raw.push({ start: t, end: t + away });
+  raw.push(...testing.map(({ start, end }) => ({ start, end })), ...active);
+  return mergeIntervals(raw);
 }
 
 /** Sorted, non-overlapping union; touching intervals join. */

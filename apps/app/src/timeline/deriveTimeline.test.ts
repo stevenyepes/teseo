@@ -418,10 +418,16 @@ describe('localDayBounds', () => {
   });
 });
 
-function presence(source: 'app' | 'desktop', state: 'active' | 'idle', start: string, end: string): PresenceRow {
+function presence(
+  source: 'app' | 'desktop',
+  state: 'active' | 'idle',
+  start: string,
+  end: string,
+  machine = 'm1',
+): PresenceRow {
   return {
     id: `p${++n}`,
-    machine_id: source === 'desktop' ? 'm1' : null,
+    machine_id: source === 'desktop' ? machine : null,
     source,
     state,
     started_at: at(start),
@@ -430,14 +436,14 @@ function presence(source: 'app' | 'desktop', state: 'active' | 'idle', start: st
 }
 
 describe('deriveTimeline with recorded presence (I.9)', () => {
-  // One agent asks for Steven at 10:05 and is prompted again at 11:00.
-  const wait = () =>
+  // One agent on machine m1 asks for Steven at 10:05 and is prompted again at 11:00.
+  const wait = (machine: string | null = 'm1') =>
     session('s1', 'feat/one', [
       ['10:00', 'prompt_submitted'],
       ['10:05', 'agent_stopped'],
       ['11:00', 'prompt_submitted'],
       ['11:10', 'session_end'],
-    ]);
+    ]).map((e) => ({ ...e, machine_id: machine }));
   const guessed = ['10:00-10:05 waiting f1', '10:05-10:20 steering f1', '10:20-11:00 away -', '11:00-11:10 waiting f1'];
 
   it('keeps the 15-minute guess with no presence rows', () => {
@@ -492,18 +498,20 @@ describe('deriveTimeline with recorded presence (I.9)', () => {
       ['10:00', 'prompt_submitted'],
       ['10:50', 'agent_stopped'],
       ['10:55', 'session_end'],
-    ]);
+    ]).map((e) => ({ ...e, machine_id: 'm1' }));
     const rows = [presence('desktop', 'idle', '10:00', '11:00')];
     expect(run({ events, presence: rows })).toEqual(['10:00-10:50 waiting f1', '10:50-10:55 away -']);
   });
 
   it('keeps testing present during desktop idle', () => {
+    // The testing toggle has no machine, so the 15 minutes after it stay a guess.
     const rows = [presence('desktop', 'idle', '10:00', '11:15')];
-    expect(run({ events: wait(), presence: rows, testingSessions: [testing('f2', '10:30', '10:45')] })).toEqual([
+    expect(run({ events: wait(), presence: rows, testingSessions: [testing('f2', '10:30', '10:40')] })).toEqual([
       '10:00-10:05 waiting f1',
       '10:05-10:30 away -',
-      '10:30-10:45 testing f2',
-      '10:45-11:00 away -',
+      '10:30-10:40 testing f2',
+      '10:40-10:55 steering f1',
+      '10:55-11:00 away -',
       '11:00-11:10 waiting f1',
     ]);
   });
@@ -521,5 +529,21 @@ describe('deriveTimeline with recorded presence (I.9)', () => {
       '10:50-11:00 steering f1',
       '11:00-11:10 waiting f1',
     ]);
+  });
+
+  it('covers minutes only for the desktop row\'s own machine', () => {
+    // Machine A runs the idle service and sits idle; the agent is prompted on B, which has none.
+    const rows = [presence('desktop', 'idle', '09:55', '11:15', 'mA')];
+    expect(run({ events: wait('mB'), presence: rows })).toEqual(guessed);
+    expect(run({ events: wait('mA'), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-11:00 away -',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('treats events with no machine id as uncovered', () => {
+    const rows = [presence('desktop', 'idle', '09:55', '11:15')];
+    expect(run({ events: wait(null), presence: rows })).toEqual(guessed);
   });
 });
