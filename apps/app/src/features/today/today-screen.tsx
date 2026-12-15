@@ -7,6 +7,7 @@ import { RunsSummary } from '@/features/agents/runs-summary';
 import { PrSummaryRows } from '@/features/prs/pr-metrics';
 import { TokenSummary } from '@/features/tokens/token-summary';
 import { useNow } from '@/features/board/use-now';
+import { DayRating, TodayCondition } from '@/features/experiment/today-experiment';
 import { formatDay, isDay, localDay } from '@/features/derived/dates';
 import { SyntheticDataTools } from '@/features/derived/dev-tools';
 import { MACHINES_SQL } from '@/features/derived/machine';
@@ -75,9 +76,11 @@ export function TodayScreen() {
           onReset={isToday ? undefined : () => go(today)}
           resetLabel="Back to today"
         />
+        <TodayCondition day={day} today={today} inputs={inputs} now={now} timeZone={timeZone} />
       </HeaderBand>
       <View style={styles.container}>
         <Summary view={view} />
+        <DayRating day={day} today={today} trackedHours={view.metrics.trackedHours} />
         <RunsSummary metrics={view.agents} />
         <PrSummaryRows metrics={view.prs} />
         <TokenSummary count={view.tokens} />

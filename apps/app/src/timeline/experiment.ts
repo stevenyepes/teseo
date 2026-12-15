@@ -63,9 +63,11 @@ export const EXACT_LIMIT = 100_000;
 /** Draws for the sampled permutation test. */
 export const DRAWS = 20_000;
 /** Compliance a day needs to count. */
-const MIN_COMPLIANCE = 0.7;
-const MIN_VALID_DAYS = 20;
-const MIN_PER_CONDITION = 8;
+export const MIN_COMPLIANCE = 0.7;
+/** Valid days the experiment needs before any verdict. */
+export const MIN_VALID_DAYS = 20;
+/** Valid days each condition needs before any verdict. */
+export const MIN_PER_CONDITION = 8;
 const ALPHA = 0.05;
 /** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
 const MARGIN = minutes(180);
