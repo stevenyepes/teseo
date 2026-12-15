@@ -4,7 +4,7 @@
 
 Please do not open a public issue for security problems.
 
-Report it privately through GitHub's **Security → Report a vulnerability** form on this repository (private vulnerability reporting), or contact the maintainer at `<security contact to be added>`.
+Report it privately through GitHub's **Security → Report a vulnerability** form on this repository (private vulnerability reporting).
 
 Include what you found, how to reproduce it, and what it affects. You should get a reply within a week.
 
