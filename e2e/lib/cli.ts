@@ -1,4 +1,4 @@
-import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import { type ChildProcess, execFileSync, type ExecFileSyncOptions, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,9 +27,14 @@ export class Cli {
     git('-c', 'user.email=e2e@example.test', '-c', 'user.name=e2e', 'commit', '-q', '--allow-empty', '-m', 'init');
   }
 
-  run(args: string[], options: { input?: string; cwd?: string } = {}): string {
+  private static bin(): string {
     const bin = process.env.TESEO_E2E_BIN;
     if (!bin) throw new Error('TESEO_E2E_BIN is not set (global setup builds it)');
+    return bin;
+  }
+
+  run(args: string[], options: { input?: string; cwd?: string } = {}): string {
+    const bin = Cli.bin();
     const execOptions: ExecFileSyncOptions = {
       cwd: options.cwd ?? this.repo,
       env: this.env,
@@ -44,6 +49,11 @@ export class Cli {
         `teseo ${args.join(' ')} failed: ${e.message}\n${e.stdout ?? ''}\n${e.stderr ?? ''}`,
       );
     }
+  }
+
+  /** Starts a long-running command (such as `teseo presence`) in the sandbox; the caller stops it. */
+  start(args: string[], env: NodeJS.ProcessEnv = {}): ChildProcess {
+    return spawn(Cli.bin(), args, { cwd: this.repo, env: { ...this.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
   }
 
   hook(tool: 'claude-code' | 'codex', payload: Record<string, unknown>) {

@@ -416,6 +416,29 @@ impl IdleSource for XPrintIdle {
     }
 }
 
+/// Test hook for the e2e suite: idle milliseconds read from the file named by
+/// `TESEO_PRESENCE_IDLE_FILE`. Hidden and undocumented; when the variable is set it is the only
+/// source, so a test drives `active` and `idle` without touching the real desktop.
+pub const IDLE_FILE_ENV: &str = "TESEO_PRESENCE_IDLE_FILE";
+
+pub struct IdleFile(std::path::PathBuf);
+
+impl IdleSource for IdleFile {
+    fn name(&self) -> &str {
+        "idle file"
+    }
+
+    fn idle(&mut self) -> Result<Duration> {
+        let text =
+            fs::read_to_string(&self.0).with_context(|| format!("reading {}", self.0.display()))?;
+        let ms: u64 = text
+            .trim()
+            .parse()
+            .context("idle file is not milliseconds")?;
+        Ok(Duration::from_millis(ms))
+    }
+}
+
 /// `ioreg -c IOHIDSystem` on macOS: `HIDIdleTime`, in nanoseconds.
 pub struct IoReg;
 
@@ -590,7 +613,9 @@ type Candidate = Box<dyn FnOnce() -> Result<Box<dyn IdleSource>>>;
 
 pub fn detect() -> (Option<Box<dyn IdleSource>>, Vec<String>) {
     let mut candidates: Vec<Candidate> = Vec::new();
-    if cfg!(target_os = "macos") {
+    if let Some(file) = std::env::var_os(IDLE_FILE_ENV).filter(|v| !v.is_empty()) {
+        candidates.push(Box::new(move || Ok(Box::new(IdleFile(file.into())))));
+    } else if cfg!(target_os = "macos") {
         candidates.push(Box::new(|| Ok(Box::new(IoReg))));
     } else {
         candidates.push(Box::new(|| Ok(Box::new(Logind::new()))));
@@ -1078,6 +1103,18 @@ mod tests {
         // Never set by the desktop (Hyprland, Sway): not a usable source.
         assert_eq!(parse_logind("IdleHint=no\nIdleSinceHint=0\n", now), None);
         assert_eq!(parse_logind("", now), None);
+    }
+
+    #[test]
+    fn idle_file_reads_milliseconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("idle");
+        let mut source = IdleFile(file.clone());
+        assert!(source.idle().is_err(), "a missing file is a failed reading");
+        fs::write(&file, "301000\n").unwrap();
+        assert_eq!(source.idle().unwrap(), Duration::from_secs(301));
+        fs::write(&file, "soon").unwrap();
+        assert!(source.idle().is_err());
     }
 
     #[test]

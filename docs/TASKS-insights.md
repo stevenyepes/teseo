@@ -13,6 +13,8 @@ Planned 2026-12-15. Decisions from Steven the same day:
 
 The research's build order holds: insights from data Teseo already has, then presence and survival capture, then the experiment. Every number, threshold and verdict is deterministic code. Nothing derived is stored.
 
+Progress: the plan merged in #52. Wave 0 merged (I.1 #53). Wave 1 merged (I.2 #59, I.3 #62, I.4 #58, I.5 #54, I.6 #57, I.7 #55, I.8 #60, I.11 #56). Wave 2 merged (I.9 #61, I.10 #64, I.12 #63, I.13 #66). Wave 3 merged (I.13b #68, I.14 #67, I.15 #65). I.16 adds `e2e/tests/insights.spec.ts` and the docs for the new capture and the experiment. **Promote to prod before installing a CLI built from I.5, I.6 or I.10 on a machine that syncs to prod** (`docs/hosting.md`).
+
 **Real data is the true dependency.** T4.2 (dogfood) is still open, and every verdict below needs weeks of real days; the experiment needs about 20 working days. Start dogfooding as soon as possible, independent of these tasks.
 
 ## Contract
@@ -198,7 +200,7 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 
 ### Wave 0
 
-#### [ ] I.1 Migration, sync and local schema for the insights phase
+#### [x] I.1 Migration, sync and local schema for the insights phase
 
 - **Goal:** Every table and column in the Schema contract exists locally, on beta and in the app's local SQLite.
 - **Context:** `supabase/migrations/20261214000000_agents_prs_tokens.sql` is the pattern (grants, publication, RLS loop); CLAUDE.md Gotchas on grants and the PowerSync role.
@@ -207,51 +209,51 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 
 ### Wave 1 (after I.1; all in parallel)
 
-#### [ ] I.2 Engine: concurrency ceiling
+#### [x] I.2 Engine: concurrency ceiling
 
 - **Goal:** Insight 2 per the contract.
 - **Acceptance:** `concurrencyCeiling` with table-driven tests: a span with too little time at a level, a clear inflection at 3 agents, no inflection, features versus agents levels disagreeing.
 - **Scope:** `app` (engine). **Size:** M.
 
-#### [ ] I.3 Engine: flow, review queue and counter-metrics
+#### [x] I.3 Engine: flow, review queue and counter-metrics
 
 - **Goal:** Insights 5 and 6 with bounce-back rate and untested share.
 - **Acceptance:** `flow` with tests for each field, including a growing and a steady review queue and a span with nothing finished. Sampling the review queue over 12 weeks stays under 200 ms on the test fixture (measure it in a test).
 - **Scope:** `app` (engine). **Size:** M.
 
-#### [ ] I.4 Engine: autonomy, wasted spend and switching detail
+#### [x] I.4 Engine: autonomy, wasted spend and switching detail
 
 - **Goal:** The parts of insights 3 and 7 that `insights()` lacks.
 - **Acceptance:** `autonomy` with tests: turns ending each way, Codex turns left out of the intervention rate, unpriced models left out of wasted spend, entropy of one feature is 0.
 - **Scope:** `app` (engine). **Size:** M.
 
-#### [ ] I.5 CLI: permission mode and effort
+#### [x] I.5 CLI: permission mode and effort
 
 - **Goal:** Insight 9's raw facts.
 - **Context:** `cli/src/event.rs`; fixtures already carry `permission_mode` and `effort` (`cli/fixtures/claude-code/stop.json`, `cli/fixtures/codex/stop.json`).
 - **Acceptance:** both fields stored on every event whose payload has them, validated against the column pattern (else null); queue and upload carry them; fixture tests; old queued events without them still upload.
 - **Scope:** `cli`. **Size:** S.
 
-#### [ ] I.6 CLI: PR size and revert detection
+#### [x] I.6 CLI: PR size and revert detection
 
 - **Goal:** Insight 8's raw facts.
 - **Context:** `cli/src/prs.rs`, `cli/src/github.rs`, `cli/fixtures/github/`.
 - **Acceptance:** when a PR's `updated_at` changed, read `GET /pulls/{n}` once for the stats and `merge_commit_sha`. `reverts_number` is set when the body contains `Reverts {owner}/{repo}#N` (GitHub's revert button) or the title is `Revert "<title>"` and exactly one PR in the same project has that title. Recorded or hand-made fixtures; bodies are read, never stored.
 - **Scope:** `cli`. **Size:** S.
 
-#### [ ] I.7 App: presence from app foreground
+#### [x] I.7 App: presence from app foreground
 
 - **Goal:** The app half of real presence.
 - **Acceptance:** a hook mounted in the root layout writes rows per the Presence contract on native and web; tested with fake timers; no row while signed out or offline-only without a user id.
 - **Scope:** `app`. **Size:** S.
 
-#### [ ] I.8 Spike: on-device model and its privacy decision
+#### [x] I.8 Spike: on-device model and its privacy decision
 
 - **Goal:** Know whether a model on the Galaxy S25 Ultra can word cards and propose a feature type, and write down what it may see.
 - **Acceptance:** `docs/model-spike.md`: whether `expo-ai-kit` (or another library) reaches the ML Kit Prompt API on Expo SDK 58, its maintainer and activity, limits (window, foreground only, quota), a web path, and a measured run if Steven can test on the phone; a proposed rule for PRODUCT.md on what text may go to a model, marked as a proposal for Steven. No app code ships.
 - **Scope:** `docs`. **Size:** S. Steven runs it on the phone.
 
-#### [ ] I.11 Engine: survival and permission friction
+#### [x] I.11 Engine: survival and permission friction
 
 - **Goal:** Insights 8 and 9 per the contract.
 - **Acceptance:** `outcomes` with tests: a revert within and after 14 days, a feature that left Done, features finished too recently to judge, sessions with and without a mode, permission waits versus other waits.
@@ -259,26 +261,26 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 
 ### Wave 2
 
-#### [ ] I.9 Engine: presence in the timeline and resumption lag
+#### [x] I.9 Engine: presence in the timeline and resumption lag
 
 - **Goal:** Replace the 15-minute guess wherever presence is known.
 - **Depends on:** I.1 (I.7 and I.10 only for real data).
 - **Acceptance:** `deriveDay` follows the Presence contract; fixture days for covered, uncovered and mixed minutes, an app-only day and a desktop idle in the middle of a needs-you wait; resumption lag in `autonomy` (or its own export); existing tests unchanged where no presence rows exist.
 - **Scope:** `app` (engine). **Size:** M.
 
-#### [ ] I.10 CLI: desktop idle service
+#### [x] I.10 CLI: desktop idle service
 
 - **Goal:** The desktop half of real presence.
 - **Acceptance:** `teseo presence` and its install step per the contract; idle sources behind a trait with a fake for tests; rows contiguous across restarts (a restart closes the last open row at its last write); never blocks hooks; documented in `cli/README.md`. Checked on this Linux machine; macOS untested is stated in the PR.
 - **Scope:** `cli`. **Size:** M.
 
-#### [ ] I.12 Engine: experiment planning and analysis
+#### [x] I.12 Engine: experiment planning and analysis
 
 - **Goal:** Insight 11 per the contract.
 - **Acceptance:** `planDays` never yields three in a row and balances counts; `experimentResult` tested on synthetic data with a known effect, no effect, low compliance and too few days; the exact and sampled permutation paths agree within 0.01 on a case both can run.
 - **Scope:** `app` (engine). **Size:** M.
 
-#### [ ] I.13 Engine: ranking against your baseline, verdict interval, and composition
+#### [x] I.13 Engine: ranking against your baseline, verdict interval, and composition
 
 - **Goal:** One lead card chosen by a testable rule, and the Week verdict gets an interval.
 - **Depends on:** I.2, I.3, I.4, I.11.
@@ -287,21 +289,21 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 
 ### Wave 3
 
-#### [ ] I.14 UI: Insights cards, ranking and counter-metrics
+#### [x] I.14 UI: Insights cards, ranking and counter-metrics
 
 - **Goal:** Show every new figure, led by the top-ranked card, each speed figure beside its counter-metric.
 - **Depends on:** I.9, I.13.
 - **Acceptance:** cards for ceiling, flow and review queue, autonomy, outcomes and permissions; the lead card follows `rankCards`, ending in its decision sentence; each card shows its n and says "no reading yet" when not enough; figures labelled effort, output or outcome; presence coverage noted when attention rests on the 15-minute guess; Week verdict wording uses `levelInterval` and says "no clear difference" when intervals overlap. Follows DESIGN.md; web screenshots light and dark, desktop and phone width.
 - **Scope:** `app`. **Size:** L.
 
-#### [ ] I.15 UI: experiment and day rating
+#### [x] I.15 UI: experiment and day rating
 
 - **Goal:** Run the experiment from the app.
 - **Depends on:** I.12.
 - **Acceptance:** start an experiment (plans the next 4 weeks of working days and writes `experiment_days` before they start; extends ahead as days pass); Today shows today's condition and, for single days, a quiet warning when a second feature becomes in flight; a one-tap day rating offered once per day after the day's first 2 tracked hours, dismissible, editable; an Insights card shows progress (valid days per condition, compliance) and the result only per the verdict rule; stop an experiment.
 - **Scope:** `app`. **Size:** L.
 
-#### [ ] I.13b Engine: one derivation per day in `insights()`
+#### [x] I.13b Engine: one derivation per day in `insights()`
 
 - **Goal:** `insights()` fast enough to refresh every 5 minutes on a phone. On a 12-week span plus 4 baseline weeks (fixture at about 3 times real use) it took about 1 s on a desktop, because each module derived every day again.
 - **Acceptance:** `timeline/context.ts` `createDerivationContext(inputs)` memoises per call `deriveDay`, `daySlots`, `deriveAgentRuns`, `derivePullRequests` and the links, keyed by day and the options they read; the modules take it as an optional last parameter and make their own without it; no global or cross-call cache. Output deep-equals the modules run without a shared context on the big fixture; existing tests unchanged; the timing test's local bound tightened to 600 ms (2 s on CI). Public engine types and results unchanged.

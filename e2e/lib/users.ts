@@ -71,7 +71,9 @@ export async function signedIn(target: Target, user: TestUser): Promise<Supabase
 
 /**
  * Deletes the rows the tests wrote: projects named `E2E ...` (features, stage
- * changes and testing sessions cascade) and agent events from `e2e-` sessions.
+ * changes and testing sessions cascade), agent events from `e2e-` sessions, machines
+ * named `E2E ...` with their desktop presence, and the insights tables that carry no
+ * name (app presence, experiments, day ratings).
  */
 export async function cleanup(target: Target, user: TestUser) {
   const supabase = await signedIn(target, user);
@@ -80,8 +82,30 @@ export async function cleanup(target: Target, user: TestUser) {
   // Projects `teseo sync` created from test repos (named after the repo, not prefixed).
   const auto = await supabase.from('projects').delete().like('repo_key', `github.com/${AUTO_REPO_OWNER}/%`);
   if (auto.error) throw new Error(`cleaning auto-created projects: ${auto.error.message}`);
+  // Desktop presence rows of test machines, before the machines themselves.
+  const testMachines = await supabase.from('machines').select('id').like('name', `${TEST_PREFIX} %`);
+  if (testMachines.error) throw new Error(`listing test machines: ${testMachines.error.message}`);
+  const machineIds = testMachines.data.map((m) => m.id as string);
+  if (machineIds.length > 0) {
+    const desktop = await supabase.from('presence_intervals').delete().in('machine_id', machineIds);
+    if (desktop.error) throw new Error(`cleaning desktop presence: ${desktop.error.message}`);
+  }
   const machines = await supabase.from('machines').delete().like('name', `${TEST_PREFIX} %`);
   if (machines.error) throw new Error(`cleaning machines: ${machines.error.message}`);
+  // App presence, experiments (their days cascade) and day ratings carry no name to
+  // prefix. Every web test writes app presence just by being open, and a leftover rating
+  // or experiment day would collide with the next run's (one per day), so these go
+  // whole. Safe because cleanup only ever runs for throwaway or dedicated test users.
+  for (const [table, filter] of [
+    ['presence_intervals', 'app'],
+    ['experiments', null],
+    ['day_ratings', null],
+  ] as const) {
+    let query = supabase.from(table).delete().not('id', 'is', null);
+    if (filter) query = query.eq('source', filter);
+    const result = await query;
+    if (result.error) throw new Error(`cleaning ${table}: ${result.error.message}`);
+  }
   const events = await supabase
     .from('agent_events')
     .delete()
