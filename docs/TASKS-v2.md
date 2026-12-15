@@ -349,3 +349,5 @@ Each lane is one thread that starts its next phase as soon as it opens the previ
 ## Later phases
 
 Phase 5 (epics and tasks, with the active-epic rule), phase 6 (connect the dots) and personal GitLab merge requests get their task lists here before work starts. See the spec for scope.
+
+The insights phase (making Teseo conclude from what it measures) has its own plan in `docs/TASKS-insights.md`.

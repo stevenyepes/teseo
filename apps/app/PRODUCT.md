@@ -49,7 +49,7 @@ No real usage data yet. Any numbers in mockups are synthetic and must be labelle
 ## Product Principles
 
 1. Zero tagging: the app infers, the person only corrects.
-2. Measured over felt: show outcomes per hour of attention, never impressions.
+2. Measured over felt: show outcomes per hour of attention, never impressions. The one exception is an optional one-tap day rating for the single versus multi experiment: asked at most once a day, stored as a raw fact, and shown only beside measured numbers, never as an outcome on its own.
 3. Capture faster than forgetting: the phone path to a saved idea is one screen.
 4. Honest about thin data: no verdict until there is enough of it.
 5. Private by construction: metadata only.
