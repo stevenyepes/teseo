@@ -29,5 +29,13 @@ export { autonomy } from './autonomy';
 export type { Autonomy, AutonomyOptions } from './autonomy';
 export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
+export { experimentResult, planDays } from './experiment';
+export type {
+  Condition,
+  ExperimentDay,
+  ExperimentOptions,
+  ExperimentResult,
+  PlanOptions,
+} from './experiment';
 export { outcomes } from './outcomes';
 export type { Outcomes, OutcomesOptions } from './outcomes';
