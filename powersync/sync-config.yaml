@@ -20,3 +20,7 @@ streams:
       - SELECT * FROM pr_events WHERE owner_id = auth.user_id()
       - SELECT * FROM review_sessions WHERE owner_id = auth.user_id()
       - SELECT * FROM token_usage WHERE owner_id = auth.user_id()
+      - SELECT * FROM presence_intervals WHERE owner_id = auth.user_id()
+      - SELECT * FROM experiments WHERE owner_id = auth.user_id()
+      - SELECT * FROM experiment_days WHERE owner_id = auth.user_id()
+      - SELECT * FROM day_ratings WHERE owner_id = auth.user_id()

@@ -46,7 +46,7 @@ In **Authentication**:
 ## 4. Create the PowerSync Cloud instance
 
 1. Sign in at [dashboard.powersync.com](https://dashboard.powersync.com), create a project and a **Development** instance in a region near the Supabase one.
-2. **Connect Supabase:** authorize your Supabase organization, pick the `teseo` project, and keep the six `public` tables selected. They show **In publication** because the migrations already create the `powersync` publication. Do not select `supabase_migrations.schema_migrations` or anything else. **Review Changes** and apply. PowerSync creates its own replication role (`powersync_<id>`), so no password is needed from you.
+2. **Connect Supabase:** authorize your Supabase organization, pick the `teseo` project, and keep every `public` table selected. They show **In publication** because the migrations already create the `powersync` publication. Do not select `supabase_migrations.schema_migrations` or anything else. **Review Changes** and apply. PowerSync creates its own replication role (`powersync_<id>`), so no password is needed from you.
 3. **Client Auth:** make sure **Use Supabase Auth** is on and the **JWT Audience** list contains `authenticated` (Supabase puts that in every user token). Leave **Supabase JWT Secret** empty; new projects use signing keys that PowerSync reads from Supabase's JWKS. **Save and Deploy**.
 4. **Sync Streams:** replace the editor contents with the full `powersync/sync-config.yaml`, **Validate**, then **Deploy**. PowerSync Cloud never reads the repo, so this copy is the one that counts.
 5. Click **Connect** in the top bar and copy the instance URL (`https://<instance-id>.powersync.journeyapps.com`).

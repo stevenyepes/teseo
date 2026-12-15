@@ -1,9 +1,13 @@
 import type {
   AgentEvent,
+  DayRating,
+  Experiment,
+  ExperimentDay,
   Feature,
   FeatureBranch,
   FeatureStageChange,
   PrEvent,
+  PresenceInterval,
   Project,
   PullRequest,
   ReviewSession,
@@ -27,7 +31,9 @@ export type EventRow = Pick<AgentEvent, 'id' | 'kind' | 'session_id' | 'repo_pat
    * `tool`, `model` and subagent `agent_type`, the `detail` code behind a state, the task
    * `label`, `in_flight` background tasks at a Stop, and the run's `worktree_path`.
    */
-  Partial<Pick<AgentEvent, 'tool' | 'model' | 'agent_type' | 'detail' | 'label' | 'in_flight' | 'worktree_path'>>;
+  Partial<Pick<AgentEvent, 'tool' | 'model' | 'agent_type' | 'detail' | 'label' | 'in_flight' | 'worktree_path'>> &
+  /** Insights columns (I.1): the hook's `permission_mode` and Claude Code `effort` level. */
+  Partial<Pick<AgentEvent, 'permission_mode' | 'effort'>>;
 export type FeatureRow = Pick<Feature, 'id' | 'project_id' | 'slug' | 'stage' | 'repo_path' | 'branch' | 'stage_changed_at'>;
 /** When this device last opened a feature (local `feature_views`, id = feature id). */
 export type FeatureViewRow = { id: string; seen_at: string | null };
@@ -42,7 +48,20 @@ export type PullRequestRow = Pick<
   PullRequest,
   'id' | 'project_id' | 'number' | 'url' | 'title' | 'head_branch' | 'state' | 'is_draft' | 'created_at'
 > &
-  Partial<Pick<PullRequest, 'provider' | 'merged_at' | 'closed_at' | 'updated_at'>>;
+  Partial<Pick<PullRequest, 'provider' | 'merged_at' | 'closed_at' | 'updated_at'>> &
+  /** Insights columns (I.1): size, review stats and revert link, null until the CLI reads them. */
+  Partial<
+    Pick<
+      PullRequest,
+      | 'additions'
+      | 'deletions'
+      | 'changed_files'
+      | 'commits'
+      | 'review_comments'
+      | 'merge_commit_sha'
+      | 'reverts_number'
+    >
+  >;
 export type PrEventRow = Pick<PrEvent, 'id' | 'pull_request_id' | 'kind' | 'occurred_at'>;
 export type ReviewSessionRow = Pick<ReviewSession, 'id' | 'feature_id' | 'started_at' | 'ended_at'> &
   Partial<Pick<ReviewSession, 'pull_request_id'>>;
@@ -59,6 +78,12 @@ export type TokenUsageRow = Pick<
   | 'cache_write_tokens'
 > &
   Partial<Pick<TokenUsage, 'tool' | 'machine_id' | 'requests'>>;
+/** App foreground or desktop activity (`source`), active or idle (`state`). */
+export type PresenceRow = Pick<PresenceInterval, 'id' | 'source' | 'state' | 'started_at' | 'ended_at'> &
+  Partial<Pick<PresenceInterval, 'machine_id'>>;
+export type ExperimentRow = Pick<Experiment, 'id' | 'started_on' | 'ended_on'> & Partial<Pick<Experiment, 'created_at'>>;
+export type ExperimentDayRow = Pick<ExperimentDay, 'id' | 'experiment_id' | 'day' | 'condition' | 'assigned_at'>;
+export type DayRatingRow = Pick<DayRating, 'id' | 'day' | 'rating'> & Partial<Pick<DayRating, 'rated_at'>>;
 export type OverrideRow = Pick<
   TimelineOverride,
   'id' | 'kind' | 'session_id' | 'feature_id' | 'state' | 'starts_at' | 'ends_at' | 'created_at'

@@ -107,6 +107,10 @@ const agent_events = new Table(
     label: column.text,
     /** On agent_stopped: background tasks still running (Claude Code Stop.background_tasks). */
     in_flight: column.integer,
+    /** The hook payload's permission_mode (Claude Code and Codex), e.g. default, acceptEdits, plan. */
+    permission_mode: column.text,
+    /** Claude Code effort.level, e.g. low, medium, high. */
+    effort: column.text,
   },
   { indexes: { occurred: ['occurred_at'], session: ['session_id'], repo_branch: ['repo_key', 'branch'] } },
 );
@@ -160,6 +164,15 @@ const pull_requests = new Table(
     merged_at: column.text,
     closed_at: column.text,
     polled_at: column.text,
+    /** Size and review stats from the GitHub pull request endpoint; null until read. */
+    additions: column.integer,
+    deletions: column.integer,
+    changed_files: column.integer,
+    commits: column.integer,
+    review_comments: column.integer,
+    merge_commit_sha: column.text,
+    /** The number of the PR this PR reverts, in the same project. */
+    reverts_number: column.integer,
   },
   { indexes: { project_branch: ['project_id', 'head_branch'] } },
 );
@@ -213,6 +226,63 @@ const token_usage = new Table(
   { indexes: { occurred: ['occurred_at'], session: ['session_id'] } },
 );
 
+/**
+ * When Steven was at the app or the desktop. A writer extends its open row by
+ * updating ended_at. Times only.
+ */
+const presence_intervals = new Table(
+  {
+    owner_id: column.text,
+    /** The CLI's machine id; null for the app. */
+    machine_id: column.text,
+    /** app | desktop */
+    source: column.text,
+    /** active | idle */
+    state: column.text,
+    started_at: column.text,
+    ended_at: column.text,
+  },
+  { indexes: { started: ['started_at'] } },
+);
+
+/** The randomised single versus multi experiment. Dates are local YYYY-MM-DD. */
+const experiments = new Table(
+  {
+    owner_id: column.text,
+    started_on: column.text,
+    /** Null while running. */
+    ended_on: column.text,
+    created_at: column.text,
+  },
+  { indexes: { started: ['started_on'] } },
+);
+
+/** One planned experiment day, assigned before it starts. One per day. */
+const experiment_days = new Table(
+  {
+    owner_id: column.text,
+    experiment_id: column.text,
+    /** Local date, YYYY-MM-DD. */
+    day: column.text,
+    /** single | multi */
+    condition: column.text,
+    assigned_at: column.text,
+  },
+  { indexes: { experiment_day: ['experiment_id', 'day'], day: ['day'] } },
+);
+
+/** The optional one-tap day rating, 1 to 5. One per day; an edit updates the row. */
+const day_ratings = new Table(
+  {
+    owner_id: column.text,
+    /** Local date, YYYY-MM-DD. */
+    day: column.text,
+    rating: column.integer,
+    rated_at: column.text,
+  },
+  { indexes: { day: ['day'] } },
+);
+
 /** Corrections layered over the derived timeline. */
 const timeline_overrides = new Table(
   {
@@ -254,6 +324,10 @@ export const AppSchema = new Schema({
   pr_events,
   review_sessions,
   token_usage,
+  presence_intervals,
+  experiments,
+  experiment_days,
+  day_ratings,
   feature_views,
 });
 
@@ -270,6 +344,10 @@ export type PullRequest = Database['pull_requests'];
 export type PrEvent = Database['pr_events'];
 export type ReviewSession = Database['review_sessions'];
 export type TokenUsage = Database['token_usage'];
+export type PresenceInterval = Database['presence_intervals'];
+export type Experiment = Database['experiments'];
+export type ExperimentDay = Database['experiment_days'];
+export type DayRating = Database['day_ratings'];
 
 export const STAGES = ['idea', 'discovery', 'orchestrating', 'testing', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
