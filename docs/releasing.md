@@ -23,7 +23,7 @@ The web sites run on a private, self-hosted cluster. The Android apps sync throu
 4. **Try it** on the phone and the beta site.
 5. **Prod.** Open **Actions → Promote to prod → Run workflow** on `main`. It infers the version from the conventional commits since the last `vX.Y.Z`: `feat` gives a minor bump, `fix` gives a patch, and `!` or `BREAKING CHANGE` gives a major. Override it with the **bump** input if needed. It then does the same steps against prod, tags `vX.Y.Z`, publishes the release with `teseo-<version>.apk`, and runs the hosted smoke test. Flux rolls `teseo` to the new `X.Y.Z` image.
 
-Running Promote is the approval. Required reviewers on a GitHub environment need a paid plan for private repos.
+Both environments deploy only from `main`. The `prod` environment has you as a required reviewer, so a Promote run waits on **Review deployments** until you approve it.
 
 Migrations must stay backward compatible for one release. The prod app on the phone keeps running the old version until you install the update, so add a column before you use it, and drop one only a release after nothing reads it.
 
@@ -56,21 +56,22 @@ gh variable set BETA_POWERSYNC_INSTANCE_ID --body <beta-instance-id>
 
 ### 3. GitHub secrets
 
-The `beta` and `prod` environments already exist. Each one holds its own database password:
+The release secrets live in the `beta` and `prod` environments, so only a job that runs in that environment, from `main`, can read them. Set each of these three in both environments:
 
 ```bash
-gh secret set SUPABASE_DB_PASSWORD --env beta
-gh secret set SUPABASE_DB_PASSWORD --env prod
+gh secret set SUPABASE_DB_PASSWORD --env beta    # that project's database password
+gh secret set SUPABASE_ACCESS_TOKEN --env beta   # supabase.com → Account → Access Tokens
+gh secret set PS_ADMIN_TOKEN --env beta          # dashboard.powersync.com → Account → Personal access tokens
 ```
 
-Repository secrets:
+Then repeat with `--env prod`. You can use one Supabase token and one PowerSync token for both.
 
-```bash
-gh secret set SUPABASE_ACCESS_TOKEN   # supabase.com → Account → Access Tokens
-gh secret set PS_ADMIN_TOKEN          # dashboard.powersync.com → Account → Personal access tokens
-```
+These stay repository secrets:
 
-`TESEO_E2E_EMAIL` and `TESEO_E2E_PASSWORD` stay as they are.
+- `TESEO_E2E_EMAIL` and `TESEO_E2E_PASSWORD`, used by the hosted smoke test.
+- The four `ANDROID_*` signing secrets from step 4. The android job runs outside an environment.
+
+GitHub never shows a secret's value again. To replace a token, create a new one, set it as above, check that the next **Release beta** run passes, then revoke the old one.
 
 ### 4. Android signing key
 
