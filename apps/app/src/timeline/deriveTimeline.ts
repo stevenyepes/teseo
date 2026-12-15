@@ -4,6 +4,7 @@ import { linkWork } from './linkSessions';
 import { byTimeThenKind } from './order';
 import { localDayBounds, minutes, roundToMinute, systemTimeZone, toIso, toMs } from './time';
 import type {
+  DayRatingRow,
   EventRow,
   FeatureBranchRow,
   FeatureRow,
@@ -36,6 +37,8 @@ export type TimelineInputs = {
   stageChanges: readonly StageChangeRow[];
   testingSessions: readonly TestingSessionRow[];
   overrides: readonly OverrideRow[];
+  /** Insights `day_ratings` (I.12), read only by the experiment; empty until the app loads them. */
+  dayRatings?: readonly DayRatingRow[];
   projects?: readonly ProjectRow[];
   /** v2 `feature_branches` rows; empty until the app loads them. */
   featureBranches?: readonly FeatureBranchRow[];

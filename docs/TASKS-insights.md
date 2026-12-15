@@ -129,8 +129,8 @@ Lines changed again within 14 days (GitClear's churn) is out of scope: GitHub's 
 
 ```ts
 // I.12 timeline/experiment.ts — insight 11
-planDays(fromDay: string, count: number, random: () => number, options?: { weekends?: boolean }):
-  { day: string; condition: 'single' | 'multi' }[];  // never 3 same conditions in a row; equal counts ±1
+planDays(fromDay: string, count: number, random: () => number, options?: { weekends?: boolean; after?: ('single' | 'multi')[] }):
+  { day: string; condition: 'single' | 'multi' }[];  // never 3 same conditions in a row (also across `after`, the days just before); equal counts ±1
 type ExperimentDay = {
   day: string; condition: 'single' | 'multi';
   attnMs: number;
@@ -152,7 +152,7 @@ type ExperimentResult = {
 experimentResult(experiment: ExperimentRow, days: ExperimentDayRow[], inputs, options): ExperimentResult;
 ```
 
-Permutation test: exact over admissible assignments (no 3 in a row) when there are at most 100,000, else 20,000 draws from a seeded generator (`options.seed`, default 1). Verdict `not_enough` until 20 valid days with at least 8 per condition; then `multi_better` or `single_better` when p < 0.05, else `no_difference`.
+Permutation test: exact over admissible assignments (no 3 in a row, same count of each condition) when there are at most 100,000, else 20,000 draws from a seeded generator (`options.seed`, default 1). `days` holds only assigned days that are over and whose `assigned_at` is before the day starts. Ratings come from `TimelineInputs.dayRatings`. Verdict `not_enough` until 20 valid days with at least 8 per condition; then `multi_better` or `single_better` when p < 0.05, else `no_difference`.
 
 ```ts
 // I.13 timeline/ranking.ts — which card leads, and the Week verdict's interval
