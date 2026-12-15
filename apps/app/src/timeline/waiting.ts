@@ -31,13 +31,22 @@ export function waitingOnYou(runs: AgentRun[], inputs: TimelineInputs, now: stri
     .map((pr) => ({ kind: 'pr', pullRequestId: pr.id, featureId: pr.featureId, since: pr.stateSince }));
 
   const testing: WaitingItem[] = [];
+  // Each feature's latest move into Testing, worked out once and only when one is there.
+  let movedAt: Map<string, string> | null = null;
+  const lastMove = () => {
+    if (movedAt) return movedAt;
+    movedAt = new Map();
+    for (const c of inputs.stageChanges) {
+      if (c.feature_id == null || c.to_stage !== 'testing') continue;
+      const at = c.changed_at ?? '';
+      const seen = movedAt.get(c.feature_id);
+      if (seen === undefined || at > seen) movedAt.set(c.feature_id, at);
+    }
+    return movedAt;
+  };
   for (const f of inputs.features) {
     if (f.stage !== 'testing') continue;
-    const moved = inputs.stageChanges
-      .filter((c) => c.feature_id === f.id && c.to_stage === 'testing')
-      .map((c) => c.changed_at ?? '')
-      .sort()
-      .pop();
+    const moved = lastMove().get(f.id);
     const since = moved || f.stage_changed_at;
     if (since) testing.push({ kind: 'testing', featureId: f.id, since });
   }

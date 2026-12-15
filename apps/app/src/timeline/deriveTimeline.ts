@@ -99,6 +99,34 @@ export type Segment = {
 export type Interval = { start: number; end: number };
 type TestingInterval = Interval & { featureId: string | null };
 type FocusSession = Pick<TestingSessionRow, 'feature_id' | 'started_at' | 'ended_at'>;
+/** A testing or review session with its times parsed (NaN when missing or invalid). */
+type ParsedSession = { featureId: string | null; start: number; end: number };
+
+/**
+ * What `deriveDay` parses from the inputs that are the same for every day: a span
+ * derived day by day (see `createDerivationContext`) parses them once and passes them in.
+ */
+export type DayPrep = {
+  /** Stage change times that parse, ascending. */
+  changeTimes: readonly number[];
+  testing: readonly ParsedSession[];
+  reviewing: readonly ParsedSession[];
+};
+
+/** `DayPrep` for these inputs; it holds only for inputs with the same stage changes and sessions. */
+export function prepareDays(inputs: TimelineInputs): DayPrep {
+  const changeTimes = inputs.stageChanges.map((c) => toMs(c.changed_at)).filter((t) => !Number.isNaN(t));
+  changeTimes.sort((a, b) => a - b);
+  return {
+    changeTimes,
+    testing: parseSessions(inputs.testingSessions),
+    reviewing: parseSessions(inputs.reviewSessions ?? []),
+  };
+}
+
+function parseSessions(sessions: readonly FocusSession[]): ParsedSession[] {
+  return sessions.map((s) => ({ featureId: s.feature_id ?? null, start: toMs(s.started_at), end: toMs(s.ended_at) }));
+}
 export type Painted = {
   start: number;
   end: number;
@@ -172,7 +200,12 @@ export type DayDerivation = {
   keys: Map<string, string>;
 };
 
-export function deriveDay(day: string, inputs: TimelineInputs, options: TimelineOptions = {}): DayDerivation {
+export function deriveDay(
+  day: string,
+  inputs: TimelineInputs,
+  options: TimelineOptions = {},
+  prep: DayPrep = prepareDays(inputs),
+): DayDerivation {
   const timeZone = options.timeZone ?? systemTimeZone();
   const away = minutes(options.awayThresholdMinutes ?? 15);
   const maxGap = minutes(options.maxSessionGapMinutes ?? 180);
@@ -188,12 +221,11 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
     .sort(byTimeThenKind);
 
   const segments = buildSegments(events, away, maxGap);
-  const testing = testingIntervals(inputs.testingSessions, events, away, now);
-  const reviewSessions = inputs.reviewSessions ?? [];
-  const reviewing = testingIntervals(reviewSessions, events, away, now);
+  const testing = testingIntervals(prep.testing, events, away, now);
+  const reviewing = testingIntervals(prep.reviewing, events, away, now);
   const presence = presenceIntervals(
     events,
-    [...inputs.testingSessions, ...reviewSessions],
+    [...prep.testing, ...prep.reviewing],
     [...testing, ...reviewing],
     away,
     inputs.presence ?? [],
@@ -202,7 +234,10 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
 
   const cuts = new Set<number>([bounds.start, windowEnd]);
   for (const i of [...segments, ...testing, ...reviewing, ...presence]) cuts.add(i.start).add(i.end);
-  for (const c of inputs.stageChanges) cuts.add(toMs(c.changed_at));
+  // Stage changes cut only inside the window; the rest would be filtered out below anyway.
+  const changes = prep.changeTimes;
+  for (let i = firstAtOrAfter(changes, bounds.start); i < changes.length && changes[i] <= windowEnd; i++)
+    cuts.add(changes[i]);
   const points = [...cuts].filter((t) => t >= bounds.start && t <= windowEnd).sort((a, b) => a - b);
 
   const painted: Painted[] = [];
@@ -316,16 +351,16 @@ function buildSegments(events: TimedEvent[], away: number, maxGap: number): Segm
 
 /** Testing or Reviewing sessions as intervals; one left on stops at the away threshold after the last signal. */
 function testingIntervals(
-  sessions: readonly FocusSession[],
+  sessions: readonly ParsedSession[],
   events: { at: number }[],
   away: number,
   now: number,
 ): TestingInterval[] {
   const out: TestingInterval[] = [];
   for (const s of sessions) {
-    const start = toMs(s.started_at);
+    const start = s.start;
     if (!Number.isFinite(start)) continue;
-    let end = toMs(s.ended_at);
+    let end = s.end;
     if (!Number.isFinite(end)) {
       const lastSignal = events.reduce(
         (last, e) => (e.at >= start && e.at <= now ? Math.max(last, e.at) : last),
@@ -333,14 +368,14 @@ function testingIntervals(
       );
       end = Math.min(now, lastSignal + away);
     }
-    if (end > start) out.push({ start, end, featureId: s.feature_id ?? null });
+    if (end > start) out.push({ start, end, featureId: s.featureId });
   }
   return out;
 }
 
 function presenceIntervals(
   events: { at: number; machine_id?: string | null }[],
-  sessions: readonly FocusSession[],
+  sessions: readonly ParsedSession[],
   testing: TestingInterval[],
   away: number,
   rows: readonly PresenceRow[],
@@ -371,9 +406,21 @@ function presenceIntervals(
     raw.push(...(cover ? subtractIntervals([guess], cover) : [guess]));
   }
   for (const s of sessions)
-    for (const t of [toMs(s.started_at), toMs(s.ended_at)]) if (Number.isFinite(t)) raw.push({ start: t, end: t + away });
+    for (const t of [s.start, s.end]) if (Number.isFinite(t)) raw.push({ start: t, end: t + away });
   raw.push(...testing.map(({ start, end }) => ({ start, end })), ...active);
   return mergeIntervals(raw);
+}
+
+/** First index of an ascending list whose value is at least `t`. */
+function firstAtOrAfter(sorted: readonly number[], t: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** Sorted, non-overlapping union; touching intervals join. */

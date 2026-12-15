@@ -1,8 +1,10 @@
 import type { TimeState } from '../db/schema';
 
+import { createDerivationContext } from './context';
 import type { TimelineInputs } from './deriveTimeline';
-import { insights, type InsightsOptions } from './insights';
-import { addDays, daySlots, type MetricsOptions } from './metrics';
+import type { InsightsOptions } from './insights';
+import { baseInsights } from './insightsBase';
+import { addDays, type MetricsOptions } from './metrics';
 import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
 import type { ExperimentDayRow, ExperimentRow } from './types';
 
@@ -69,8 +71,6 @@ export const MIN_VALID_DAYS = 20;
 /** Valid days each condition needs before any verdict. */
 export const MIN_PER_CONDITION = 8;
 const ALPHA = 0.05;
-/** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
-const MARGIN = minutes(180);
 const HOUR = minutes(60);
 const ATTENTION: readonly TimeState[] = ['discovery', 'testing', 'reviewing', 'steering'];
 /** Stages a forward move goes through, in order. Idea is not progress. */
@@ -139,9 +139,10 @@ export function experimentResult(
   }
   const assigned = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
   const dayList = assigned.map((a) => a.day);
-  const totals = insights(dayList, inputs, opts).byDay;
+  // The day totals as `insights().byDay` (only `baseInsights` makes them), and the slots, from one derivation per day.
+  const context = createDerivationContext(inputs);
+  const totals = baseInsights(dayList, inputs, opts, context).byDay;
   const ratings = new Map((inputs.dayRatings ?? []).map((r) => [r.day, r.rating]));
-  const timed = inputs.events.map((e) => ({ e, at: toMs(e.occurred_at) }));
   const changes = inputs.stageChanges.map((c) => ({
     c,
     at: toMs(c.changed_at),
@@ -149,8 +150,7 @@ export function experimentResult(
 
   const days: ExperimentDay[] = assigned.map(({ day, condition, start, end }, i) => {
     const { attentionMs, trackedMs, blockedMs } = totals[i];
-    const events = timed.filter((t) => t.at >= start - MARGIN && t.at < end + MARGIN).map((t) => t.e);
-    const { slots } = daySlots(day, { ...inputs, events }, opts);
+    const { slots } = context.slots(day, opts);
     let attended = 0;
     let complying = 0;
     for (const s of slots) {

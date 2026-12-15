@@ -1,8 +1,9 @@
 import type { TimeState } from '../db/schema';
 
-import { type DayDerivation, deriveDay, type Interval, type TimelineInputs } from './deriveTimeline';
-import { daySlots, FLIGHT_LEVELS, type FlightLevel, type MetricsOptions, missedSignal } from './metrics';
-import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
+import { contextFor, type DerivationContext } from './context';
+import type { DayDerivation, Interval, TimelineInputs } from './deriveTimeline';
+import { bucketBySlot, type DaySlots, FLIGHT_LEVELS, type FlightLevel, type MetricsOptions, missedSignal } from './metrics';
+import { minutes, systemTimeZone, toMs } from './time';
 
 export type ConcurrencyOptions = MetricsOptions;
 
@@ -47,8 +48,6 @@ type Unit = {
 
 type DayUnits = { bounds: Interval; features: Unit[]; agents: Unit[] };
 
-/** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
-const MARGIN = minutes(180);
 const HOUR = minutes(60);
 const ATTENTION = new Set<TimeState>(['discovery', 'testing', 'reviewing', 'steering']);
 const TRACKED: readonly TimeState[] = ['discovery', 'testing', 'reviewing', 'steering', 'waiting'];
@@ -68,29 +67,29 @@ const MIN_MISSED_RISE = 2;
  * yet prompted is no signal and does not count.
  *
  * Correlational only: busy days may simply be harder days.
- * `inputs.events` should cover the span plus a few hours before it.
+ * `inputs.events` should cover the span plus a few hours before it. Pass `context` to
+ * share the days with other modules.
  */
 export function concurrencyCeiling(
   days: readonly string[],
   inputs: TimelineInputs,
   options: ConcurrencyOptions = {},
+  context?: DerivationContext,
 ): ConcurrencyCeiling {
+  const ctx = contextFor(inputs, context);
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
   const timeZone = options.timeZone ?? systemTimeZone();
   const minMs = (options.verdictMinHours ?? 10) * HOUR;
-  const timed = inputs.events.map((e) => ({ e, at: toMs(e.occurred_at) }));
 
   const perDay: DayUnits[] = [];
   for (const day of days) {
-    const bounds = localDayBounds(day, timeZone);
+    const bounds = ctx.bounds(day, timeZone);
     if (bounds.start > now) continue;
-    const events = timed.filter((t) => t.at >= bounds.start - MARGIN && t.at < bounds.end + MARGIN).map((t) => t.e);
-    const dayInputs = { ...inputs, events };
-    const derived = deriveDay(day, dayInputs, options);
+    const derived = ctx.day(day, options);
     const blocked = blockedIntervals(derived, Math.min(bounds.end, now));
     perDay.push({
       bounds,
-      features: featureUnits(day, dayInputs, options, derived, blocked),
+      features: featureUnits(ctx.slots(day, options), blocked),
       agents: agentUnits(derived, blocked, options),
     });
   }
@@ -175,11 +174,21 @@ function levels(
     return found;
   };
 
+  // Each finished feature's tracked time per level, summed in unit order as a reduce per feature would.
+  const finishedIds = new Set(doneAt.keys());
+  const msByFeature = new Map<string, number[]>([...finishedIds].map((id) => [id, FLIGHT_LEVELS.map(() => 0)]));
+  FLIGHT_LEVELS.forEach((l, i) => {
+    for (const u of byLevel.get(l) ?? []) {
+      for (const [featureId, ms] of u.featureMs) {
+        const perLevel = msByFeature.get(featureId);
+        if (perLevel) perLevel[i] += ms;
+      }
+    }
+  });
+
   const finished = new Map<FlightLevel, number>(FLIGHT_LEVELS.map((l) => [l, 0]));
   for (const [featureId, t] of doneAt) {
-    const perLevel = FLIGHT_LEVELS.map((l) =>
-      (byLevel.get(l) ?? []).reduce((sum, u) => sum + (u.featureMs.get(featureId) ?? 0), 0),
-    );
+    const perLevel = msByFeature.get(featureId) ?? FLIGHT_LEVELS.map(() => 0);
     const total = perLevel.reduce((a, b) => a + b, 0);
     if (total > 0) {
       FLIGHT_LEVELS.forEach((l, i) => finished.set(l, (finished.get(l) ?? 0) + perLevel[i] / total));
@@ -235,20 +244,15 @@ function overlap(intervals: readonly Interval[], start: number, end: number): nu
   return intervals.reduce((sum, i) => sum + Math.max(0, Math.min(end, i.end) - Math.max(start, i.start)), 0);
 }
 
-function featureUnits(
-  day: string,
-  inputs: TimelineInputs,
-  options: ConcurrencyOptions,
-  derived: DayDerivation,
-  blocked: readonly Interval[],
-): Unit[] {
-  return daySlots(day, inputs, options, derived).slots.map((s) => ({
+function featureUnits(slots: DaySlots, blocked: readonly Interval[]): Unit[] {
+  const blockedIn = bucketBySlot(slots.bounds, blocked);
+  return slots.slots.map((s, k) => ({
     start: s.start,
     end: s.end,
     level: s.level,
     trackedMs: TRACKED.reduce((sum, state) => sum + s.ms[state], 0),
     attentionMs: [...ATTENTION].reduce((sum, state) => sum + s.ms[state], 0),
-    blockedMs: overlap(blocked, s.start, s.end),
+    blockedMs: overlap(blockedIn[k], s.start, s.end),
     missedMs: s.missedMs,
     featureMs: s.featureMs,
   }));
@@ -269,13 +273,17 @@ function agentUnits(derived: DayDerivation, blocked: readonly Interval[], option
   const cuts = new Set<number>();
   for (const i of [...stretches, ...busy, ...blocked, ...missed]) cuts.add(i.start).add(i.end);
   const points = [...cuts].filter((t) => t >= bounds.start && t <= bounds.end).sort((a, b) => a - b);
+  const stretchesIn = bucketByPiece(points, stretches);
+  const busyIn = bucketByPiece(points, busy);
+  const blockedIn = bucketByPiece(points, blocked);
+  const missedIn = bucketByPiece(points, missed);
 
   const units: Unit[] = [];
   for (let i = 0; i + 1 < points.length; i++) {
     const [start, end] = [points[i], points[i + 1]];
-    const stretch = stretches.find((s) => s.start <= start && s.end >= end);
+    const stretch = stretchesIn[i].find((s) => s.start <= start && s.end >= end);
     if (!stretch || stretch.state === 'away') continue;
-    const runs = new Set(busy.filter((b) => b.start <= start && b.end >= end).map((b) => b.run));
+    const runs = new Set(busyIn[i].filter((b) => b.start <= start && b.end >= end).map((b) => b.run));
     const length = end - start;
     units.push({
       start,
@@ -283,10 +291,41 @@ function agentUnits(derived: DayDerivation, blocked: readonly Interval[], option
       level: Math.min(4, Math.max(1, runs.size)) as FlightLevel,
       trackedMs: length,
       attentionMs: ATTENTION.has(stretch.state) ? length : 0,
-      blockedMs: overlap(blocked, start, end),
-      missedMs: overlap(missed, start, end),
+      blockedMs: overlap(blockedIn[i], start, end),
+      missedMs: overlap(missedIn[i], start, end),
       featureMs: new Map(stretch.featureId ? [[stretch.featureId, length]] : []),
     });
   }
   return units;
+}
+
+/**
+ * For each piece between consecutive `points` (ascending), the intervals that may overlap
+ * it (a piece either side too), in their order in `list`. Callers still test each one, so
+ * the result is the plain scan's: only intervals that cannot match are left out.
+ */
+function bucketByPiece<T extends Interval>(points: readonly number[], list: readonly T[]): T[][] {
+  const count = Math.max(0, points.length - 1);
+  const out: T[][] = Array.from({ length: count }, () => []);
+  // Last index with points[index] <= t, or -1.
+  const atOrBefore = (t: number) => {
+    let lo = 0;
+    let hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  };
+  for (const i of list) {
+    if (Number.isNaN(i.start) || Number.isNaN(i.end)) {
+      for (const piece of out) piece.push(i);
+      continue;
+    }
+    const first = Math.max(0, atOrBefore(i.start) - 1);
+    const last = Math.min(count - 1, atOrBefore(i.end) + 1);
+    for (let k = first; k <= last; k++) out[k].push(i);
+  }
+  return out;
 }
