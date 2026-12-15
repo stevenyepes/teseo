@@ -75,7 +75,7 @@ const TRACKED: readonly TimeState[] = ['discovery', 'testing', 'reviewing', 'ste
 type StateMs = Record<TimeState, number>;
 
 /** One 15-minute slot of a day. */
-type Slot = {
+export type Slot = {
   start: number;
   end: number;
   /** Null when nothing was tracked in the slot. */
@@ -86,7 +86,7 @@ type Slot = {
   featureMs: Map<string, number>;
 };
 
-type DaySlots = { day: string; bounds: Interval; slots: Slot[] };
+export type DaySlots = { day: string; bounds: Interval; slots: Slot[] };
 
 /**
  * Numbers for one local day (spec "Metrics and the multitasking question").
@@ -110,8 +110,13 @@ export function weekMetrics(weekStart: string, inputs: TimelineInputs, options: 
   };
 }
 
-function daySlots(day: string, inputs: TimelineInputs, options: MetricsOptions): DaySlots {
-  const derived = deriveDay(day, inputs, options);
+/** The day's 15-minute slots. Pass `derived` when the caller already has the day's derivation. */
+export function daySlots(
+  day: string,
+  inputs: TimelineInputs,
+  options: MetricsOptions,
+  derived: DayDerivation = deriveDay(day, inputs, options),
+): DaySlots {
   const { bounds, stretches, segments, links } = derived;
   const missed = missedSignal(derived, options);
 
@@ -218,7 +223,7 @@ function summarize(
  * Missed signal: the part of each stopped stretch past the grace period, while he was
  * present. Tagged with the session, so a feature's share can be picked out.
  */
-function missedSignal(derived: DayDerivation, options: MetricsOptions): (Interval & { sessionId: string })[] {
+export function missedSignal(derived: DayDerivation, options: MetricsOptions): (Interval & { sessionId: string })[] {
   const { bounds, stretches, segments } = derived;
   const grace = minutes(options.missedSignalGraceMinutes ?? 2);
   const present = stretches.filter((s) => s.state !== 'away');
