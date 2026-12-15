@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 
 import { Cli } from '../lib/cli';
 import { AUTO_REPO_OWNER, repoRoot, resolveTarget, SESSION_PREFIX, TEST_PREFIX } from '../lib/target';
-import { loadUsers, signedIn } from '../lib/users';
+import { cleanup, loadUsers, signedIn } from '../lib/users';
 
 /**
  * The insights phase end to end (I.16). The CLI records a Claude Code session with its
@@ -73,6 +73,9 @@ const ms = (value: string) => new Date(value).getTime();
 test('presence, permission mode, PR stats and the experiment reach Insights', async ({ page }) => {
   test.setTimeout(180_000);
   const user = loadUsers().a;
+  // Start from a clean user, so a retry does not find the first attempt's day rating,
+  // experiment or presence rows (one rating and one experiment day per day).
+  await cleanup(target, user);
   const supabase = await signedIn(target, user);
 
   execFileSync('git', ['remote', 'add', 'origin', `git@github.com:${AUTO_REPO_OWNER}/${repoName}.git`], {
@@ -272,9 +275,16 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
 
   await test.step('Insights leads with a ranked card and shows the new cards', async () => {
     await page.getByRole('tab', { name: /Insights/ }).click();
-    // The ranked lead (blocked or ceiling here, both about the usual), not the fallback.
-    await expect(page.getByText(/agent minutes stopped on you per tracked hour/)).toBeVisible();
+    // A ranked lead, not the fallback (blocked hours with no comparison). Which card leads
+    // is not pinned: every card here is about its usual, so the largest tiny deviation wins
+    // (in CI it was leverage, from the few seconds the hook session ran). A ranked lead's
+    // sentence compares with your usual and then gives its decision.
     await expect(page.getByText(/agent hours stopped on you ·/)).toHaveCount(0);
+    // The lead sentence is the screen's only live region that mentions your usual (card
+    // statuses are not live regions, the experiment card's live region never says it).
+    const leadSentence = page.locator('[aria-live="polite"]').filter({ hasText: /your usual/ });
+    await expect(leadSentence).toHaveCount(1);
+    await expect(leadSentence).toHaveText(/your usual.*\. \S.*\.$/);
     // Presence rows exist, so no note that attention is estimated.
     await expect(page.getByText(/No presence data in this span/)).toHaveCount(0);
     for (const heading of ['CONCURRENCY CEILING', 'OUTCOMES', 'PERMISSIONS', 'SINGLE VERSUS MULTI']) {
