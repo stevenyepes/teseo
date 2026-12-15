@@ -1,0 +1,15 @@
+{
+ "url": "https://api.github.com/repos/stevenyepes/teseo/pulls/36",
+ "html_url": "https://github.com/stevenyepes/teseo/pull/36",
+ "number": 36,
+ "state": "closed",
+ "title": "test(e2e): check automatic linking end to end and document phase 1",
+ "body": "## What\n\nV2.6, which closes v2 phase 1 (automatic linking).\n\n## Checks\n\n- `npm run test:e2e` on the local stack: 10 passed.",
+ "merged_at": "2026-12-12T00:29:49Z",
+ "merge_commit_sha": "b0328e68baa31757c9aa1f43f81d3d2b71e6ffcd",
+ "additions": 156,
+ "deletions": 8,
+ "changed_files": 6,
+ "commits": 1,
+ "review_comments": 0
+}

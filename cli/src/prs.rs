@@ -9,7 +9,9 @@
 //! ran a hook). Other people's open PRs, such as dependency bots, are left out.
 //!
 //! When it reads: the timeline of a PR whose `updated_at` changed since the stored row, and of
-//! every open PR, since a check run finishing doesn't change `updated_at`.
+//! every open PR, since a check run finishing doesn't change `updated_at`. A changed PR is also
+//! read once from `/pulls/{n}` for its size, `merge_commit_sha` and the PR it reverts (I.6).
+//! Bodies are read for the revert rule and never stored.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +47,12 @@ pub fn pr_event_id(pull_request_id: &str, kind: &str, occurred_at: &str) -> Uuid
 pub struct StoredPr {
     pub id: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub number: Option<i64>,
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 /// The linking tables plus `pull_requests`; `Rest` in production.
@@ -116,6 +124,26 @@ impl Pull {
     }
 }
 
+/// The fields of `GET /repos/{owner}/{repo}/pulls/{n}` that the list leaves out.
+#[derive(Debug, Clone, Default, Deserialize)]
+struct PullDetail {
+    /// Read for the revert rule, never stored.
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    additions: Option<i64>,
+    #[serde(default)]
+    deletions: Option<i64>,
+    #[serde(default)]
+    changed_files: Option<i64>,
+    #[serde(default)]
+    commits: Option<i64>,
+    #[serde(default)]
+    review_comments: Option<i64>,
+    #[serde(default)]
+    merge_commit_sha: Option<String>,
+}
+
 /// One finished or running check on the head commit.
 #[derive(Debug, Clone, PartialEq)]
 struct Check {
@@ -163,15 +191,18 @@ pub fn poll(
     let ids: Vec<String> = projects.iter().map(|(p, _)| p.id.clone()).collect();
     let features = store.features(&ids)?;
     let branches = store.branches(&ids)?;
-    let stored: BTreeMap<String, String> = store
-        .pull_requests(&ids)?
-        .into_iter()
-        .map(|pr| (pr.id, pr.updated_at))
+    let stored_prs = store.pull_requests(&ids)?;
+    let stored: BTreeMap<&str, &str> = stored_prs
+        .iter()
+        .map(|pr| (pr.id.as_str(), pr.updated_at.as_str()))
         .collect();
     let now_text = format_time(now);
     let cutoff = now - RECENT;
 
+    // Changed PRs, with their size and revert, and unchanged open PRs, without: PostgREST wants
+    // the same keys on every row of one request, and leaving the keys out keeps stored values.
     let mut rows = Vec::new();
+    let mut refreshed = Vec::new();
     let mut events = Vec::new();
     // (project index, PR) for every PR kept, to link branches and rename features.
     let mut kept: Vec<(usize, Pull)> = Vec::new();
@@ -183,7 +214,15 @@ pub fn poll(
                 continue;
             }
         };
-        for pull in pulls {
+        // Every PR title in the project, for the `Revert "<title>"` rule.
+        let mut titles: BTreeMap<i64, &str> = stored_prs
+            .iter()
+            .filter(|pr| pr.project_id.as_deref() == Some(project.id.as_str()))
+            .filter_map(|pr| Some((pr.number?, pr.title.as_deref()?)))
+            .collect();
+        titles.extend(pulls.iter().map(|p| (p.number, p.title.as_str())));
+        let mut project_rows = Vec::new();
+        for pull in &pulls {
             let branch = pull.head.name.as_str();
             let has_feature = branches
                 .iter()
@@ -197,11 +236,16 @@ pub fn poll(
             }
             let id = pull_request_id(&project.id, pull.number).to_string();
             let changed = stored
-                .get(&id)
+                .get(id.as_str())
                 .is_none_or(|at| parse_time(at) != parse_time(&pull.updated_at));
             if changed || pull.state() == "open" {
-                match pull_events(github, repo, &pull, now) {
-                    Ok(history) => {
+                let detail = if changed {
+                    read_detail(github, repo, pull.number).map(Some)
+                } else {
+                    Ok(None)
+                };
+                match detail.and_then(|d| Ok((d, pull_events(github, repo, pull, now)?))) {
+                    Ok((detail, history)) => {
                         events.extend(history.into_iter().map(|e| {
                             json!({
                                 "id": pr_event_id(&id, e.kind, &e.occurred_at).to_string(),
@@ -211,15 +255,24 @@ pub fn poll(
                                 "occurred_at": e.occurred_at,
                             })
                         }));
-                        rows.push(pull_request_row(&id, &project.id, &pull, &now_text));
+                        let mut row = pull_request_row(&id, &project.id, pull, &now_text);
+                        match detail {
+                            Some(detail) => {
+                                let reverts = reverts_number(repo, pull, &detail, &titles);
+                                add_detail(&mut row, pull, &detail, reverts);
+                                project_rows.push(row);
+                            }
+                            None => refreshed.push(row),
+                        }
                     }
                     Err(err) => report
                         .skipped
                         .push(format!("{repo}#{}: {err:#}", pull.number)),
                 }
             }
-            kept.push((index, pull));
+            kept.push((index, pull.clone()));
         }
+        rows.extend(project_rows);
     }
 
     // PRs on branches no hook reported get a feature through the V2.4 rules.
@@ -242,9 +295,11 @@ pub fn poll(
         report.features_created = linked.features_created;
     }
 
-    if !rows.is_empty() {
-        store.update_rows("pull_requests", &rows)?;
-        report.pull_requests = rows.len();
+    for batch in [&rows, &refreshed] {
+        if !batch.is_empty() {
+            store.update_rows("pull_requests", batch)?;
+            report.pull_requests += batch.len();
+        }
     }
     if !events.is_empty() {
         store.upsert_rows("pr_events", &events)?;
@@ -331,6 +386,90 @@ fn list_pulls(github: &mut impl GitHub, repo: &str, cutoff: OffsetDateTime) -> R
         }
     }
     Ok(pulls)
+}
+
+/// The PR itself, for what the list leaves out.
+fn read_detail(github: &mut impl GitHub, repo: &str, number: i64) -> Result<PullDetail> {
+    let path = format!("/repos/{repo}/pulls/{number}");
+    serde_json::from_value(github.get(&path)?)
+        .with_context(|| format!("unexpected answer for {path}"))
+}
+
+/// The number of the PR this one reverts: `Reverts {owner}/{repo}#N` in the body (GitHub's
+/// revert button writes it), else a `Revert "<title>"` title when exactly one other PR in the
+/// project has that title.
+fn reverts_number(
+    repo: &str,
+    pull: &Pull,
+    detail: &PullDetail,
+    titles: &BTreeMap<i64, &str>,
+) -> Option<i64> {
+    if let Some(n) = detail
+        .body
+        .as_deref()
+        .and_then(|body| reverts_from_body(repo, pull.number, body))
+    {
+        return Some(n);
+    }
+    let reverted = pull
+        .title
+        .trim()
+        .strip_prefix("Revert \"")?
+        .strip_suffix('"')?;
+    let mut matches = titles
+        .iter()
+        .filter(|(n, title)| **n != pull.number && title.trim() == reverted)
+        .map(|(n, _)| *n);
+    match (matches.next(), matches.next()) {
+        (Some(n), None) => Some(n),
+        _ => None,
+    }
+}
+
+/// `N` from the first `Reverts {repo}#N` in a body, ignoring case in the repo name.
+fn reverts_from_body(repo: &str, number: i64, body: &str) -> Option<i64> {
+    // ASCII lowercasing keeps byte offsets, so slices of `lower` line up with the needle.
+    let lower = body.to_ascii_lowercase();
+    let needle = format!("reverts {}#", repo.to_ascii_lowercase());
+    lower.match_indices(&needle).find_map(|(start, found)| {
+        let boundary = lower[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let rest = &lower[start + found.len()..];
+        let digits = &rest[..rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len())];
+        let followed = rest[digits.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let n: i64 = digits.parse().ok()?;
+        (boundary && followed && n > 0 && n != number).then_some(n)
+    })
+}
+
+/// Adds the size, merge commit and revert to a changed PR's row. Counts below zero and a
+/// `merge_commit_sha` that is not 40 hex chars are left null; so is the sha of an unmerged PR,
+/// which GitHub fills with a test merge that changes on every push.
+fn add_detail(row: &mut Value, pull: &Pull, detail: &PullDetail, reverts: Option<i64>) {
+    let count = |n: Option<i64>| n.filter(|n| *n >= 0);
+    let sha = detail.merge_commit_sha.as_deref().filter(|sha| {
+        pull.merged_at.is_some()
+            && sha.len() == 40
+            && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    });
+    let Value::Object(row) = row else { return };
+    row.insert("additions".into(), json!(count(detail.additions)));
+    row.insert("deletions".into(), json!(count(detail.deletions)));
+    row.insert("changed_files".into(), json!(count(detail.changed_files)));
+    row.insert("commits".into(), json!(count(detail.commits)));
+    row.insert(
+        "review_comments".into(),
+        json!(count(detail.review_comments)),
+    );
+    row.insert("merge_commit_sha".into(), json!(sha));
+    row.insert("reverts_number".into(), json!(reverts));
 }
 
 /// A PR's history: its timeline and the state of its head commit's checks.
@@ -610,11 +749,19 @@ mod tests {
                 .map(|row| serde_json::from_value(row.clone()).unwrap())
                 .collect())
         }
+        /// Like PostgREST's merge-duplicates: every row of a request has the same keys, and
+        /// keys a row leaves out keep their stored values.
         fn update_rows(&mut self, table: &str, rows: &[Value]) -> Result<()> {
             assert_eq!(table, "pull_requests");
+            let keys =
+                |row: &Value| -> Vec<String> { row.as_object().unwrap().keys().cloned().collect() };
             for row in rows {
-                self.prs
-                    .insert(row["id"].as_str().unwrap().to_owned(), row.clone());
+                assert_eq!(keys(row), keys(&rows[0]), "PostgREST wants matching keys");
+                let id = row["id"].as_str().unwrap().to_owned();
+                let stored = self.prs.entry(id).or_insert_with(|| json!({}));
+                for (key, value) in row.as_object().unwrap() {
+                    stored[key] = value.clone();
+                }
             }
             Ok(())
         }
@@ -659,6 +806,19 @@ mod tests {
         format!("/repos/{REPO}/issues/{n}/timeline?per_page=100&page=1")
     }
 
+    fn detail_path(n: i64) -> String {
+        format!("/repos/{REPO}/pulls/{n}")
+    }
+
+    /// A hand-made `/pulls/{n}` answer for an open PR.
+    fn open_detail(n: i64) -> Value {
+        json!({
+            "number": n, "state": "open", "body": null,
+            "merge_commit_sha": "5326cea64c4636983ce018423e6f274ecd1d36a6",
+            "additions": 10, "deletions": 2, "changed_files": 3, "commits": 1, "review_comments": 0
+        })
+    }
+
     fn checks_path(sha: &str) -> String {
         format!("/repos/{REPO}/commits/{sha}/check-runs?per_page=100")
     }
@@ -669,6 +829,9 @@ mod tests {
             .with("/user", json!({ "login": "stevenyepes" }))
             .with(&pulls_path(1), fixture("pulls"))
             .with(&timeline_path(36), fixture("timeline_36"))
+            .with(&detail_path(36), fixture("pull_36"))
+            .with(&detail_path(38), open_detail(38))
+            .with(&detail_path(39), open_detail(39))
             .with(
                 &checks_path("01e59f711009c8c18f4061461a0dd69009faec17"),
                 fixture("check_runs_36"),
@@ -1034,6 +1197,242 @@ mod tests {
             println!("{report:#?}");
             assert!(report.unwrap().skipped.is_empty());
         }
+    }
+
+    #[test]
+    fn records_size_and_merge_commit_of_a_changed_pr() {
+        let mut store = store_with_feature_36();
+        let mut github = recorded();
+        poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        let row = &store.prs[&pull_request_id(PROJECT, 36).to_string()];
+        assert_eq!(row["additions"], 156);
+        assert_eq!(row["deletions"], 8);
+        assert_eq!(row["changed_files"], 6);
+        assert_eq!(row["commits"], 1);
+        assert_eq!(row["review_comments"], 0);
+        assert_eq!(
+            row["merge_commit_sha"],
+            "b0328e68baa31757c9aa1f43f81d3d2b71e6ffcd"
+        );
+        assert_eq!(row["reverts_number"], Value::Null);
+        assert!(row.get("body").is_none());
+        // An open PR's sha is GitHub's test merge, not a merge commit.
+        let open = &store.prs[&pull_request_id(PROJECT, 39).to_string()];
+        assert_eq!(open["additions"], 10);
+        assert_eq!(open["merge_commit_sha"], Value::Null);
+    }
+
+    #[test]
+    fn reads_the_pr_once_per_update() {
+        let mut store = store_with_feature_36();
+        let mut github = recorded();
+        poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        assert!(github.calls.contains(&detail_path(36)));
+        assert!(github.calls.contains(&detail_path(39)));
+
+        // Nothing changed: the open PR's timeline is read again, the PR itself is not, and
+        // its stored size survives the refresh.
+        let mut github = recorded();
+        poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        assert!(!github.calls.iter().any(|c| c.starts_with(&detail_path(3))));
+        assert!(github.calls.contains(&timeline_path(39)));
+        let open = &store.prs[&pull_request_id(PROJECT, 39).to_string()];
+        assert_eq!(open["additions"], 10);
+
+        // An update reads it again.
+        let mut pulls = fixture("pulls");
+        for pull in pulls.as_array_mut().unwrap() {
+            if pull["number"] == 39 {
+                pull["updated_at"] = json!("2026-12-14T14:50:00Z");
+            }
+        }
+        let mut github = recorded()
+            .with(&pulls_path(1), pulls)
+            .with(&detail_path(39), {
+                let mut detail = open_detail(39);
+                detail["additions"] = json!(25);
+                detail
+            });
+        poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        assert_eq!(
+            github
+                .calls
+                .iter()
+                .filter(|c| **c == detail_path(39))
+                .count(),
+            1
+        );
+        let open = &store.prs[&pull_request_id(PROJECT, 39).to_string()];
+        assert_eq!(open["additions"], 25);
+    }
+
+    #[test]
+    fn a_pr_that_cannot_be_read_is_retried_next_poll() {
+        let mut store = store_with_feature_36();
+        let mut github = recorded();
+        github.responses.remove(&detail_path(36));
+        let report = poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        assert_eq!(report.skipped.len(), 1);
+        assert!(report.skipped[0].starts_with("stevenyepes/teseo#36: "));
+        assert!(
+            !store
+                .prs
+                .contains_key(&pull_request_id(PROJECT, 36).to_string())
+        );
+        let mut github = recorded();
+        poll(&mut store, &mut github, OWNER, at(NOW)).unwrap();
+        let row = &store.prs[&pull_request_id(PROJECT, 36).to_string()];
+        assert_eq!(row["additions"], 156);
+    }
+
+    #[test]
+    fn records_a_revert_from_githubs_button() {
+        let mut store = store_with_feature_36();
+        feature(
+            "f40",
+            "revert-36-claude/v2-6-e2e-docs-1797019668",
+            false,
+            &mut store,
+        );
+        let mut pulls = fixture("pulls");
+        let mut revert = pulls[3].clone();
+        revert["number"] = json!(40);
+        revert["html_url"] = json!("https://github.com/stevenyepes/teseo/pull/40");
+        revert["title"] = fixture("pull_revert")["title"].clone();
+        revert["created_at"] = json!("2026-12-14T15:50:00Z");
+        revert["updated_at"] = json!("2026-12-14T16:00:00Z");
+        revert["merged_at"] = json!("2026-12-14T16:00:00Z");
+        revert["closed_at"] = json!("2026-12-14T16:00:00Z");
+        revert["head"] = json!({ "ref": "revert-36-claude/v2-6-e2e-docs-1797019668" });
+        pulls.as_array_mut().unwrap().insert(0, revert);
+        let mut github = recorded()
+            .with(&pulls_path(1), pulls)
+            .with(&detail_path(40), fixture("pull_revert"))
+            .with(&timeline_path(40), json!([]));
+        poll(&mut store, &mut github, OWNER, at("2026-12-14T16:30:00Z")).unwrap();
+        let row = &store.prs[&pull_request_id(PROJECT, 40).to_string()];
+        assert_eq!(row["reverts_number"], 36);
+        assert_eq!(row["review_comments"], 2);
+        assert_eq!(
+            row["merge_commit_sha"],
+            "0123456789abcdef0123456789abcdef01234567"
+        );
+        let all = serde_json::to_string(&store.prs).unwrap();
+        assert!(!all.contains("secret"), "a PR body was stored");
+    }
+
+    fn titled(number: i64, title: &str) -> Pull {
+        let mut pull = pull(true);
+        pull.number = number;
+        pull.title = title.into();
+        pull
+    }
+
+    #[test]
+    fn reverts_from_the_body() {
+        let detail = |body: &str| PullDetail {
+            body: Some(body.into()),
+            ..PullDetail::default()
+        };
+        let pull = titled(50, "Undo the inbox");
+        let none = BTreeMap::new();
+        let reverts = |body: &str| reverts_number(REPO, &pull, &detail(body), &none);
+        assert_eq!(reverts("Reverts stevenyepes/teseo#36"), Some(36));
+        assert_eq!(
+            reverts("Context.\n\nreverts StevenYepes/Teseo#7, sorry"),
+            Some(7)
+        );
+        // Another repo, a longer token, its own number or no number: not a revert.
+        assert_eq!(reverts("Reverts someone/teseo#36"), None);
+        assert_eq!(reverts("Reverts stevenyepes/teseo-app#36"), None);
+        assert_eq!(reverts("Reverts stevenyepes/teseo#36abc"), None);
+        assert_eq!(reverts("Unreverts stevenyepes/teseo#36"), None);
+        assert_eq!(reverts("Reverts stevenyepes/teseo#50"), None);
+        assert_eq!(reverts("Reverts stevenyepes/teseo#"), None);
+        assert_eq!(reverts("Reverts #36"), None);
+        // The body wins over the title.
+        let pull = titled(50, "Revert \"Add the inbox\"");
+        let titles = BTreeMap::from([(12, "Add the inbox")]);
+        assert_eq!(
+            reverts_number(
+                REPO,
+                &pull,
+                &detail("Reverts stevenyepes/teseo#11"),
+                &titles
+            ),
+            Some(11)
+        );
+    }
+
+    #[test]
+    fn reverts_from_the_title() {
+        let none = PullDetail::default();
+        let pull = titled(50, "Revert \"feat(app): add the inbox\"");
+        let titles = BTreeMap::from([
+            (12, "feat(app): add the inbox"),
+            (13, "feat(app): add the board"),
+            (50, "Revert \"feat(app): add the inbox\""),
+        ]);
+        assert_eq!(reverts_number(REPO, &pull, &none, &titles), Some(12));
+        // Two PRs with the title: ambiguous.
+        let mut twice = titles.clone();
+        twice.insert(14, "feat(app): add the inbox");
+        assert_eq!(reverts_number(REPO, &pull, &none, &twice), None);
+        // No PR with the title, or not a revert title.
+        assert_eq!(reverts_number(REPO, &pull, &none, &BTreeMap::new()), None);
+        let plain = titled(50, "Revert the inbox");
+        assert_eq!(reverts_number(REPO, &plain, &none, &titles), None);
+        // A revert of a revert names the revert.
+        let again = titled(51, "Revert \"Revert \"feat(app): add the inbox\"\"");
+        assert_eq!(reverts_number(REPO, &again, &none, &titles), Some(50));
+    }
+
+    #[test]
+    fn stored_prs_count_for_the_title_rule() {
+        // PR 36 is past the 14-day list but stored; its revert, by title only, finds it.
+        let mut store = store();
+        feature("f40", "revert-36", false, &mut store);
+        store.prs.insert(
+            pull_request_id(PROJECT, 36).to_string(),
+            json!({
+                "id": pull_request_id(PROJECT, 36).to_string(),
+                "project_id": PROJECT,
+                "number": 36,
+                "title": "test(e2e): check automatic linking end to end and document phase 1",
+                "updated_at": "2026-12-12T00:29:49Z",
+            }),
+        );
+        let mut revert = fixture("pulls")[3].clone();
+        revert["number"] = json!(40);
+        revert["title"] = fixture("pull_revert")["title"].clone();
+        revert["updated_at"] = json!("2026-12-30T10:00:00Z");
+        revert["head"] = json!({ "ref": "revert-36" });
+        let mut detail = fixture("pull_revert");
+        detail["body"] = json!("Put it back.");
+        let mut github = Recorded::default()
+            .with("/user", json!({ "login": "stevenyepes" }))
+            .with(&pulls_path(1), json!([revert]))
+            .with(&detail_path(40), detail)
+            .with(&timeline_path(40), json!([]));
+        poll(&mut store, &mut github, OWNER, at("2026-12-30T11:00:00Z")).unwrap();
+        let row = &store.prs[&pull_request_id(PROJECT, 40).to_string()];
+        assert_eq!(row["reverts_number"], 36);
+    }
+
+    #[test]
+    fn bad_counts_and_shas_are_left_null() {
+        let mut row = json!({});
+        let detail = PullDetail {
+            additions: Some(-1),
+            deletions: Some(3),
+            merge_commit_sha: Some("B0328E68".into()),
+            ..PullDetail::default()
+        };
+        add_detail(&mut row, &pull(true), &detail, None);
+        assert_eq!(row["additions"], Value::Null);
+        assert_eq!(row["deletions"], 3);
+        assert_eq!(row["commits"], Value::Null);
+        assert_eq!(row["merge_commit_sha"], Value::Null);
     }
 
     #[test]

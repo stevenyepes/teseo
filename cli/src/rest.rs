@@ -286,7 +286,10 @@ impl PrStore for Rest {
         let filter = format!("in.({})", project_ids.join(","));
         self.get(
             "pull_requests",
-            &[("select", "id,updated_at"), ("project_id", &filter)],
+            &[
+                ("select", "id,updated_at,project_id,number,title"),
+                ("project_id", &filter),
+            ],
         )
     }
 
