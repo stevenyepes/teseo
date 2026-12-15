@@ -22,6 +22,7 @@ import { addDays, agentMetrics, prMetrics, tokenTotals, weekBounds, type FlightL
 import { systemTimeZone } from '@/timeline/time';
 
 import { LevelsCourse } from './levels-course';
+import { useLevelIntervals } from './use-level-intervals';
 import { formatRate, inFlight, weekVerdict } from './verdict';
 
 const MAX_WIDTH = 720;
@@ -49,6 +50,7 @@ export function WeekScreen() {
     () => prMetrics(weekDays(week), inputs, { timeZone, now: new Date(now) }),
     [week, inputs, timeZone, now],
   );
+  const intervals = useLevelIntervals(week, metrics.levels, inputs, timeZone, now);
   const [selected, setSelected] = useState<FlightLevel | null>(null);
   const isThisWeek = week === thisWeek;
   const go = (next: string) => router.setParams({ week: next === thisWeek ? undefined : next });
@@ -89,11 +91,11 @@ export function WeekScreen() {
           />
           {isLoading ? null : (
             <Text accessibilityLiveRegion="polite" style={[type.body, { color: colors.ink }]}>
-              {weekVerdict(metrics.levels)}
+              {weekVerdict(metrics.levels, 10, intervals)}
             </Text>
           )}
           <Text style={[type.caption, { color: colors.ink3 }]}>
-            Under each level: features finished per focus hour, tracked hours and waiting share. A dashed circle has under 10 tracked hours, so no verdict comes from it yet. Tap a level for its numbers.
+            Under each level: features finished per focus hour, tracked hours and waiting share. A dashed circle has under 10 tracked hours, so no verdict comes from it yet. A level is named better only when its likely range clears the other level’s range. Tap a level for its numbers.
           </Text>
         </View>
 
