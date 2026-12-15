@@ -31,7 +31,7 @@ export { flow } from './flow';
 export type { Flow, ReviewQueueDay } from './flow';
 export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
-export { experimentResult, planDays } from './experiment';
+export { experimentResult, MIN_COMPLIANCE, MIN_PER_CONDITION, MIN_VALID_DAYS, planDays } from './experiment';
 export type {
   Condition,
   ExperimentDay,

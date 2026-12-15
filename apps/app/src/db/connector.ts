@@ -8,6 +8,8 @@ import {
 import { env } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 
+import { isPermanentUploadError } from './upload-errors';
+
 /**
  * Connects the local PowerSync database to Supabase:
  * - downloads: PowerSync streams rows the signed-in user may see (sync rules)
@@ -43,8 +45,13 @@ export class SupabaseConnector implements PowerSyncBackendConnector {
             : await table.delete().eq('id', op.id);
 
       if (result.error) {
+        if (isPermanentUploadError({ code: result.error.code, status: result.status })) {
+          // It would fail the same way forever and block every later write. Skip it;
+          // the server's row, if any, syncs down and replaces the local one.
+          console.warn(`Discarded upload ${op.op} ${op.table}/${op.id}: ${result.error.code}`);
+          continue;
+        }
         // Throwing makes PowerSync retry the whole transaction later.
-        // TODO: discard writes that fail validation permanently instead of retrying forever.
         throw result.error;
       }
     }

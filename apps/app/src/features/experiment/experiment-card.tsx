@@ -5,6 +5,7 @@ import { useNow } from '@/features/board/use-now';
 import { formatDay, localDay } from '@/features/derived/dates';
 import { divider, List, MainButton, OutlineButton } from '@/features/shell/ui';
 import { spacing, type, useColors } from '@/theme';
+import { MIN_COMPLIANCE, MIN_PER_CONDITION, MIN_VALID_DAYS } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
 import { startExperiment, stopExperiment } from './actions';
@@ -44,7 +45,7 @@ export function ExperimentCard() {
               attention hour.
             </Text>
             <Text style={[type.caption, { color: colors.ink2 }]}>
-              Plans the next four weeks, never three of the same in a row. About 20 days that stick to their plan give an answer.
+              Plans the next four weeks, never three of the same in a row. About {MIN_VALID_DAYS} days that stick to their plan give an answer.
             </Text>
             <MainButton label="Start the experiment" onPress={() => startExperiment().catch(() => {})} />
           </View>
@@ -74,7 +75,7 @@ export function ExperimentCard() {
         <View style={styles.block}>
           <Text style={[type.body, { color: colors.ink }]} accessibilityLiveRegion="polite">
             {verdict ??
-              `No result yet: needs 20 valid days, at least 8 of each, has ${p.validSingle + p.validMulti}. A day counts with an hour of attention and 70% kept to its plan.`}
+              `No result yet: needs ${MIN_VALID_DAYS} valid days, at least ${MIN_PER_CONDITION} of each, has ${p.validSingle + p.validMulti}. A day counts with an hour of attention and ${Math.round(MIN_COMPLIANCE * 100)}% kept to its plan.`}
           </Text>
           {ratingGap ? <Text style={[type.caption, { color: colors.ink2 }]}>{ratingGap}</Text> : null}
         </View>
