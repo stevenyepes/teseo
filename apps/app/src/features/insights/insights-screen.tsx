@@ -280,7 +280,7 @@ export function InsightsScreen() {
 
         <Group
           title="Concurrency ceiling"
-          status={ceilingStatus(card('ceiling'), i.ceiling.ceiling, focus.by)}
+          status={ceilingStatus(card('ceiling'), i.ceiling, focus.by)}
           note={`Agent time stopped on you per tracked hour at each number of ${focus.by} at once. A ceiling is the first level where it jumps. This is correlational: days with more ${focus.by} at once may differ in other ways, so it does not show the number caused it.`}>
           {focus.levels.filter((l) => l.trackedMs > 0).length === 0 ? (
             <Row label={`Nothing tracked with ${focus.by} at once yet`} value="–" muted />
@@ -502,14 +502,15 @@ function statusOf(card: RankedCard | undefined): string | undefined {
 
 function ceilingStatus(
   card: RankedCard | undefined,
-  ceiling: ConcurrencyCeiling['ceiling'],
+  ceilingOf: ConcurrencyCeiling,
   by: 'agents' | 'features',
 ): string | undefined {
+  const ceiling = ceilingOf.ceiling;
   const named = ceiling
     ? `Agents stopped on you jumped at ${levelLabel(ceiling.level, ceiling.by)} at once.`
     : `No ceiling found by ${by} at once.`;
   if (!card) return named;
-  return card.enough ? `${named} ${nLine(card)}.` : `${named} ${cardStatus(card)}`;
+  return card.enough ? `${named} ${cardStatus(card, ceilingOf)} ${nLine(card)}.` : `${named} ${cardStatus(card)}`;
 }
 
 function Group({
