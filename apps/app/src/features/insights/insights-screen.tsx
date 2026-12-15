@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { Children, type ReactNode, useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { Children, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { formatMinutes } from '@/features/agents/labels';
@@ -39,6 +39,8 @@ import { blockedSummary, formatDays, formatTimes, MIN_ANSWERS, MIN_CYCLES } from
 const MAX_WIDTH = 720;
 const HOUR = 3_600_000;
 const SPANS = [4, 12] as const;
+/** Stalled features shown before "Show N more" (the longest quiet come first). */
+const STALLED_SHOWN = 5;
 /** The span is re-derived this often, not every minute: several weeks are worked out each time. */
 const REFRESH_MS = 5 * 60_000;
 
@@ -55,6 +57,9 @@ export function InsightsScreen() {
   const timeZone = systemTimeZone();
   const today = localDay(now, timeZone);
   const [weeks, setWeeks] = useState<(typeof SPANS)[number]>(4);
+  const [allStalled, setAllStalled] = useState(false);
+  // The stalled list starts collapsed on every visit to the tab.
+  useFocusEffect(useCallback(() => setAllStalled(false), []));
   const days = useMemo(() => {
     const start = addDays(weekStartOf(today), -7 * (weeks - 1));
     const out: string[] = [];
@@ -306,7 +311,7 @@ export function InsightsScreen() {
 
         {i.flow.stalled.length > 0 ? (
           <Group title={`Stalled · ${i.flow.stalled.length}`} note="In progress, with nothing tracked and no stage move for a week or more.">
-            {i.flow.stalled.map((s) => (
+            {(allStalled ? i.flow.stalled : i.flow.stalled.slice(0, STALLED_SHOWN)).map((s) => (
               <Row
                 key={s.featureId}
                 label={featureName(s.featureId)}
@@ -314,6 +319,15 @@ export function InsightsScreen() {
                 onPress={() => router.push({ pathname: '/feature/[id]', params: { id: s.featureId } })}
               />
             ))}
+            {!allStalled && i.flow.stalled.length > STALLED_SHOWN ? (
+              <Pressable
+                onPress={() => setAllStalled(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Show ${i.flow.stalled.length - STALLED_SHOWN} more stalled features`}
+                style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface2 }]}>
+                <Text style={[type.label, { color: colors.ink2 }]}>Show {i.flow.stalled.length - STALLED_SHOWN} more</Text>
+              </Pressable>
+            ) : null}
           </Group>
         ) : null}
 
