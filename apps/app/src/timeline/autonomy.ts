@@ -30,12 +30,21 @@ export type Autonomy = {
   attentionEntropy: number | null;
   /** Switches into a feature whose agent was needs_you at that moment / switches. */
   promptedSwitchShare: number | null;
+  /** End of a desktop idle row → next prompt_submitted on that machine, within 30 minutes. */
+  resumptionP50Ms: number | null;
+  resumptionP90Ms: number | null;
+  /** Returns from idle followed by a prompt, the n of the two above. */
+  resumptions: number;
 };
 
 /** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
 const MARGIN = minutes(180);
 /** A run that needs him and sends nothing is closed after this long (agents.ts `MAX_SILENCE`). */
 const MAX_SILENCE = minutes(180);
+/** A return from idle counts only when a prompt follows within this long. */
+const RESUMPTION_WINDOW = minutes(30);
+/** An active row starting this close to an idle row's end on the same machine makes it a return. */
+const RETURN_SLACK = minutes(1);
 const ATTENTION = new Set(['discovery', 'testing', 'reviewing', 'steering']);
 const TURN_ENDS = new Set(['agent_stopped', 'needs_input', 'agent_failed', 'agent_interrupted']);
 /** Kinds after which a run's state is no longer `needs_you` (see `deriveAgentRuns`). */
@@ -81,6 +90,11 @@ type Timed = EventRow & { at: number };
  *   `needs_you`: from its `needs_input` (not `idle_prompt`) until its next event that
  *   changes its state, for at most 180 minutes, the ends rounded to the minute like
  *   stretches and the end inclusive, since answering the agent is what starts the stretch.
+ * - Resumption lag (I.9): from the end of a desktop `idle` row inside the span to the
+ *   next `prompt_submitted` with the same `machine_id`, when that prompt comes within
+ *   30 minutes. Only an idle row that the same machine follows with an `active` row
+ *   (starting within a minute of its end) is a return; an idle row still open, or one
+ *   closed by a restart, is not. Median and p90 over those returns.
  */
 export function autonomy(days: readonly string[], inputs: TimelineInputs, options: AutonomyOptions = {}): Autonomy {
   const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
@@ -230,6 +244,37 @@ export function autonomy(days: readonly string[], inputs: TimelineInputs, option
     }
   }
 
+  // Resumption lag, per machine.
+  const promptsByMachine = new Map<string, number[]>();
+  for (const e of timed) {
+    if (e.kind !== 'prompt_submitted' || !e.machine_id) continue;
+    const list = promptsByMachine.get(e.machine_id) ?? [];
+    list.push(e.at);
+    promptsByMachine.set(e.machine_id, list);
+  }
+  const desktop = new Map<string, { state: string | null; start: number; end: number }[]>();
+  for (const r of inputs.presence ?? []) {
+    if (r.source !== 'desktop' || !r.machine_id) continue;
+    const start = toMs(r.started_at);
+    const end = toMs(r.ended_at);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const list = desktop.get(r.machine_id) ?? [];
+    list.push({ state: r.state, start, end });
+    desktop.set(r.machine_id, list);
+  }
+  const lags: number[] = [];
+  for (const [machineId, rows] of desktop) {
+    const prompts = promptsByMachine.get(machineId) ?? [];
+    for (const idle of rows) {
+      if (idle.state !== 'idle' || !inSpan(idle.end)) continue;
+      const returned = rows.some((r) => r.state === 'active' && Math.abs(r.start - idle.end) <= RETURN_SLACK);
+      if (!returned) continue;
+      const next = prompts.find((t) => t >= idle.end);
+      if (next !== undefined && next - idle.end <= RESUMPTION_WINDOW) lags.push(next - idle.end);
+    }
+  }
+  lags.sort((a, b) => a - b);
+
   return {
     turns,
     turnP50Ms: percentile(durations, 0.5),
@@ -240,5 +285,8 @@ export function autonomy(days: readonly string[], inputs: TimelineInputs, option
     wastedSpendShare,
     attentionEntropy: entropy,
     promptedSwitchShare: switches > 0 ? promptedSwitches / switches : null,
+    resumptionP50Ms: percentile(lags, 0.5),
+    resumptionP90Ms: percentile(lags, 0.9),
+    resumptions: lags.length,
   };
 }

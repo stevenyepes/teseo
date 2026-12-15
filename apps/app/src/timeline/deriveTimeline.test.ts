@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { deriveTimeline, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
 import { localDayBounds } from './time';
-import type { EventRow, FeatureRow, OverrideRow, StageChangeRow, TestingSessionRow } from './types';
+import type { EventRow, FeatureRow, OverrideRow, PresenceRow, StageChangeRow, TestingSessionRow } from './types';
 
 // Fixtures are written in Bogota wall-clock time (UTC-5, no DST) so they read like a day.
 const TZ = 'America/Bogota';
@@ -415,5 +415,135 @@ describe('localDayBounds', () => {
     const { start, end } = localDayBounds('2026-03-08', 'America/New_York');
     expect(new Date(start).toISOString()).toBe('2026-03-08T05:00:00.000Z');
     expect((end - start) / 3_600_000).toBe(23);
+  });
+});
+
+function presence(
+  source: 'app' | 'desktop',
+  state: 'active' | 'idle',
+  start: string,
+  end: string,
+  machine = 'm1',
+): PresenceRow {
+  return {
+    id: `p${++n}`,
+    machine_id: source === 'desktop' ? machine : null,
+    source,
+    state,
+    started_at: at(start),
+    ended_at: at(end),
+  };
+}
+
+describe('deriveTimeline with recorded presence (I.9)', () => {
+  // One agent on machine m1 asks for Steven at 10:05 and is prompted again at 11:00.
+  const wait = (machine: string | null = 'm1') =>
+    session('s1', 'feat/one', [
+      ['10:00', 'prompt_submitted'],
+      ['10:05', 'agent_stopped'],
+      ['11:00', 'prompt_submitted'],
+      ['11:10', 'session_end'],
+    ]).map((e) => ({ ...e, machine_id: machine }));
+  const guessed = ['10:00-10:05 waiting f1', '10:05-10:20 steering f1', '10:20-11:00 away -', '11:00-11:10 waiting f1'];
+
+  it('keeps the 15-minute guess with no presence rows', () => {
+    expect(run({ events: wait() })).toEqual(guessed);
+    expect(run({ events: wait(), presence: [] })).toEqual(guessed);
+  });
+
+  it('keeps the guess in uncovered minutes, and present time with no session stays untracked', () => {
+    const rows = [presence('desktop', 'active', '14:00', '15:00'), presence('app', 'active', '08:00', '09:00')];
+    expect(run({ events: wait(), presence: rows })).toEqual(guessed);
+  });
+
+  it('counts covered minutes with desktop activity as present past the guess', () => {
+    const rows = [presence('desktop', 'active', '09:55', '11:15')];
+    expect(run({ events: wait(), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-11:00 steering f1',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('mixes covered and uncovered minutes', () => {
+    const rows = [presence('desktop', 'idle', '10:06', '10:12'), presence('desktop', 'active', '10:40', '11:15')];
+    expect(run({ events: wait(), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-10:06 steering f1', // uncovered: guess
+      '10:06-10:12 away -', // desktop idle beats the guess
+      '10:12-10:20 steering f1', // uncovered again: guess
+      '10:20-10:40 away -',
+      '10:40-11:00 steering f1', // desktop active
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('shows a desktop idle in the middle of a needs-you wait as away', () => {
+    const rows = [
+      presence('desktop', 'active', '09:55', '10:08'),
+      presence('desktop', 'idle', '10:08', '10:40'),
+      presence('desktop', 'active', '10:40', '11:15'),
+    ];
+    expect(run({ events: wait(), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-10:08 steering f1',
+      '10:08-10:40 away -',
+      '10:40-11:00 steering f1',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('never makes a working agent away during desktop idle', () => {
+    const events = session('s1', 'feat/one', [
+      ['10:00', 'prompt_submitted'],
+      ['10:50', 'agent_stopped'],
+      ['10:55', 'session_end'],
+    ]).map((e) => ({ ...e, machine_id: 'm1' }));
+    const rows = [presence('desktop', 'idle', '10:00', '11:00')];
+    expect(run({ events, presence: rows })).toEqual(['10:00-10:50 waiting f1', '10:50-10:55 away -']);
+  });
+
+  it('keeps testing present during desktop idle', () => {
+    // The testing toggle has no machine, so the 15 minutes after it stay a guess.
+    const rows = [presence('desktop', 'idle', '10:00', '11:15')];
+    expect(run({ events: wait(), presence: rows, testingSessions: [testing('f2', '10:30', '10:40')] })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-10:30 away -',
+      '10:30-10:40 testing f2',
+      '10:40-10:55 steering f1',
+      '10:55-11:00 away -',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('on an app-only day counts app foreground as presence without giving it a feature', () => {
+    const rows = [
+      presence('app', 'active', '08:00', '09:00'), // no session open: untracked, as any present time without agents
+      presence('app', 'active', '10:00', '10:10'),
+      presence('app', 'active', '10:50', '11:15'),
+    ];
+    expect(run({ events: wait(), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-10:20 steering f1', // app until 10:10, then the uncovered guess until 10:20
+      '10:20-10:50 away -',
+      '10:50-11:00 steering f1',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('covers minutes only for the desktop row\'s own machine', () => {
+    // Machine A runs the idle service and sits idle; the agent is prompted on B, which has none.
+    const rows = [presence('desktop', 'idle', '09:55', '11:15', 'mA')];
+    expect(run({ events: wait('mB'), presence: rows })).toEqual(guessed);
+    expect(run({ events: wait('mA'), presence: rows })).toEqual([
+      '10:00-10:05 waiting f1',
+      '10:05-11:00 away -',
+      '11:00-11:10 waiting f1',
+    ]);
+  });
+
+  it('treats events with no machine id as uncovered', () => {
+    const rows = [presence('desktop', 'idle', '09:55', '11:15')];
+    expect(run({ events: wait(null), presence: rows })).toEqual(guessed);
   });
 });

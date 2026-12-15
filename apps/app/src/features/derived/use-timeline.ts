@@ -19,6 +19,7 @@ import type {
   FeatureRow,
   OverrideRow,
   PrEventRow,
+  PresenceRow,
   ProjectRow,
   PullRequestRow,
   ReviewSessionRow,
@@ -34,6 +35,7 @@ import {
   TIMELINE_FEATURES_SQL,
   TIMELINE_OVERRIDES_SQL,
   TIMELINE_PR_EVENTS_SQL,
+  TIMELINE_PRESENCE_SQL,
   TIMELINE_PROJECTS_SQL,
   TIMELINE_PULL_REQUESTS_SQL,
   TIMELINE_REVIEWS_SQL,
@@ -71,6 +73,7 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
   const prEvents = useQuery<PrEventRow>(TIMELINE_PR_EVENTS_SQL);
   const reviewSessions = useQuery<ReviewSessionRow>(TIMELINE_REVIEWS_SQL, [to, from]);
   const tokenUsage = useQuery<TokenUsageRow>(TIMELINE_TOKENS_SQL, [from, to]);
+  const presence = useQuery<PresenceRow>(TIMELINE_PRESENCE_SQL, [to, from]);
 
   const inputs = useMemo(
     () => ({
@@ -85,6 +88,7 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       prEvents: prEvents.data,
       reviewSessions: reviewSessions.data,
       tokenUsage: tokenUsage.data,
+      presence: presence.data,
     }),
     [
       events.data,
@@ -98,9 +102,10 @@ export function useTimelineInputs(fromMs: number, toMs: number): { inputs: Input
       prEvents.data,
       reviewSessions.data,
       tokenUsage.data,
+      presence.data,
     ],
   );
-  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches, pullRequests, prEvents, reviewSessions, tokenUsage].some((q) => q.isLoading);
+  const isLoading = [events, features, projects, stageChanges, testingSessions, overrides, featureBranches, pullRequests, prEvents, reviewSessions, tokenUsage, presence].some((q) => q.isLoading);
   return { inputs, isLoading };
 }
 
