@@ -6,6 +6,7 @@ import { formatMinutes } from '@/features/agents/labels';
 import { useNow } from '@/features/board/use-now';
 import { formatWeek, localDay, weekStartOf } from '@/features/derived/dates';
 import { useInsights } from '@/features/derived/use-timeline';
+import { ExperimentCard } from '@/features/experiment/experiment-card';
 import { formatLeadHours } from '@/features/feature/totals';
 import { useFabScroll } from '@/features/shell/fab-scroll';
 import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
@@ -170,6 +171,8 @@ export function InsightsScreen() {
             value={tokens.costUsd !== null && i.flow.finished > 0 ? formatUsd(tokens.costUsd / i.flow.finished) : '–'}
           />
         </Group>
+
+        <ExperimentCard />
 
         <Group title="Week by week">
           {byWeek.map((w) => (

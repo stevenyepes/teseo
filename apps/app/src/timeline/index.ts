@@ -35,7 +35,7 @@ export { baseInsights } from './insightsBase';
 export type { BaseInsights, BaseInsightsOptions } from './insightsBase';
 export { levelInterval, rankCards } from './ranking';
 export type { CardKey, Direction, LevelInterval, LevelIntervalOptions, RankedCard, RankingOptions } from './ranking';
-export { experimentResult, planDays } from './experiment';
+export { experimentResult, MIN_COMPLIANCE, MIN_PER_CONDITION, MIN_VALID_DAYS, planDays } from './experiment';
 export type {
   Condition,
   ExperimentDay,
