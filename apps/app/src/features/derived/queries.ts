@@ -35,6 +35,11 @@ export const TIMELINE_REVIEWS_SQL = `
   SELECT id, feature_id, pull_request_id, started_at, ended_at FROM review_sessions
   WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`;
 
+/** I.9 input: app and desktop presence rows overlapping the range (`ended_at` is never null). */
+export const TIMELINE_PRESENCE_SQL = `
+  SELECT id, machine_id, source, state, started_at, ended_at FROM presence_intervals
+  WHERE started_at <= ? AND ended_at >= ?`;
+
 /** V2.16 inputs: token rows in the range (numbers only, one per session, agent, model and read). */
 export const TIMELINE_TOKENS_SQL = `
   SELECT id, tool, session_id, agent_id, model, machine_id, occurred_at, requests,
