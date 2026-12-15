@@ -3,7 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import { autonomy, type AutonomyOptions } from './autonomy';
 import type { TimelineInputs } from './deriveTimeline';
 import { addDays } from './metrics';
-import type { EventRow, FeatureRow, StageChangeRow, TokenUsageRow } from './types';
+import type { EventRow, FeatureRow, PresenceRow, StageChangeRow, TokenUsageRow } from './types';
 
 // Fixtures are in Bogota wall-clock time (UTC-5, no DST).
 const TZ = 'America/Bogota';
@@ -128,6 +128,9 @@ describe('autonomy', () => {
       wastedSpendShare: null,
       attentionEntropy: null,
       promptedSwitchShare: null,
+      resumptionP50Ms: null,
+      resumptionP90Ms: null,
+      resumptions: 0,
     });
   });
 
@@ -214,5 +217,53 @@ describe('autonomy', () => {
     // lands while s2 waits on its permission prompt (09:35 to 09:45).
     const a = autonomy([DAY], inputs({ events }), OPTIONS);
     expect(a.promptedSwitchShare).toBe(1);
+  });
+
+  describe('resumption lag', () => {
+    function desk(machine: string, state: 'active' | 'idle', start: string, end: string): PresenceRow {
+      return { id: `p${++n}`, machine_id: machine, source: 'desktop', state, started_at: at(start), ended_at: at(end) };
+    }
+
+    it('measures idle end to the next prompt on that machine, within 30 minutes', () => {
+      const presence = [
+        desk('m1', 'active', '09:00', '09:30'),
+        desk('m1', 'idle', '09:30', '10:00'),
+        desk('m1', 'active', '10:00', '11:00'),
+        desk('m1', 'idle', '11:00', '12:00'),
+        desk('m1', 'active', '12:00', '13:00'),
+        desk('m1', 'idle', '13:00', '14:00'),
+        desk('m1', 'active', '14:00', '15:00'),
+        desk('m2', 'idle', '09:30', '09:58'),
+        desk('m2', 'active', '09:58', '10:30'),
+        desk('m1', 'idle', '15:00', '15:20'), // still open: no active row follows, not a return
+      ];
+      const events = [
+        ...session('s1', 'feat/one', [
+          ['10:02', 'prompt_submitted'], // 2 min after m1's 10:00 return
+          ['10:30', 'agent_stopped'],
+          ['12:10', 'prompt_submitted'], // 10 min after 12:00
+          ['12:20', 'agent_stopped'],
+          ['14:45', 'prompt_submitted'], // 45 min after 14:00: past the window
+          ['15:21', 'prompt_submitted'], // after the open idle row
+        ], { machine_id: 'm1' }),
+        ...session('s2', 'feat/two', [['10:20', 'prompt_submitted']], { machine_id: 'm3' }), // another machine
+      ];
+      const a = autonomy([DAY], inputs({ events, presence }), OPTIONS);
+      expect(a.resumptions).toBe(2);
+      expect(a.resumptionP50Ms).toBe(2 * MIN);
+      expect(a.resumptionP90Ms).toBe(10 * MIN);
+    });
+
+    it('ignores app rows and events with no machine id', () => {
+      const presence: PresenceRow[] = [
+        { id: 'pa', machine_id: null, source: 'app', state: 'idle', started_at: at('09:00'), ended_at: at('09:30') },
+        desk('m1', 'idle', '09:00', '09:30'),
+        desk('m1', 'active', '09:30', '10:00'),
+      ];
+      const events = session('s1', 'feat/one', [['09:35', 'prompt_submitted']]);
+      const a = autonomy([DAY], inputs({ events, presence }), OPTIONS);
+      expect(a.resumptions).toBe(0);
+      expect(a.resumptionP50Ms).toBeNull();
+    });
   });
 });

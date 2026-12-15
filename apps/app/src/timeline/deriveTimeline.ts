@@ -12,6 +12,7 @@ import type {
   ProjectLinks,
   ProjectRow,
   PrEventRow,
+  PresenceRow,
   PullRequestRow,
   ReviewSessionRow,
   SessionLinks,
@@ -46,6 +47,11 @@ export type TimelineInputs = {
   reviewSessions?: readonly ReviewSessionRow[];
   /** v2 `token_usage` rows (V2.16); empty until the app loads them. */
   tokenUsage?: readonly TokenUsageRow[];
+  /**
+   * Insights `presence_intervals` (I.7 app foreground, I.10 desktop idle) overlapping the
+   * range; empty or missing means presence is guessed from hook events everywhere.
+   */
+  presence?: readonly PresenceRow[];
 };
 
 export type TimelineOptions = {
@@ -115,6 +121,11 @@ export type Painted = {
  *   session and no testing is untracked and gets no stretch.
  * - Steven is present within the away threshold after any hook event or testing
  *   toggle, and for the whole of a testing session.
+ * - Where presence is recorded the guess gives way (I.9): a minute is covered when a
+ *   desktop row (active or idle) or an app row spans it, and in covered minutes he is
+ *   present only while a desktop or app row is `active` or a testing or review session
+ *   runs. App presence makes him present but assigns no feature, and present time with
+ *   no open session stays untracked, as before.
  * - Away only when no agent is working and Steven is not present, so a long
  *   agent or subagent run counts as Waiting however quiet it is.
  * - Reviewing comes from `review_sessions` exactly as Testing comes from
@@ -175,7 +186,8 @@ export function deriveDay(day: string, inputs: TimelineInputs, options: Timeline
   const testing = testingIntervals(inputs.testingSessions, events, away, now);
   const reviewSessions = inputs.reviewSessions ?? [];
   const reviewing = testingIntervals(reviewSessions, events, away, now);
-  const presence = presenceIntervals(events, [...inputs.testingSessions, ...reviewSessions], [...testing, ...reviewing], away);
+  const guessed = presenceIntervals(events, [...inputs.testingSessions, ...reviewSessions], [...testing, ...reviewing], away);
+  const presence = withRecordedPresence(guessed, inputs.presence ?? [], [...testing, ...reviewing]);
   const stageAt = stageLookup(inputs.features, inputs.stageChanges);
 
   const cuts = new Set<number>([bounds.start, windowEnd]);
@@ -335,6 +347,59 @@ function presenceIntervals(
     else merged.push({ ...i });
   }
   return merged;
+}
+
+/**
+ * The guess outside covered time, and recorded presence inside it: desktop or app
+ * `active` rows, plus testing and review sessions, which are presence wherever they are.
+ */
+function withRecordedPresence(guessed: Interval[], rows: readonly PresenceRow[], focus: Interval[]): Interval[] {
+  if (rows.length === 0) return guessed;
+  const covered: Interval[] = [];
+  const active: Interval[] = [];
+  for (const r of rows) {
+    if (r.source !== 'desktop' && r.source !== 'app') continue;
+    const start = toMs(r.started_at);
+    const end = toMs(r.ended_at);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) continue;
+    covered.push({ start, end });
+    if (r.state === 'active') active.push({ start, end });
+  }
+  if (covered.length === 0) return guessed;
+  return mergeIntervals([
+    ...subtractIntervals(guessed, mergeIntervals(covered)),
+    ...active,
+    ...focus.map(({ start, end }) => ({ start, end })),
+  ]);
+}
+
+/** Sorted, non-overlapping union; touching intervals join. */
+function mergeIntervals(list: Interval[]): Interval[] {
+  const sorted = [...list].sort((a, b) => a.start - b.start);
+  const merged: Interval[] = [];
+  for (const i of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && i.start <= last.end) last.end = Math.max(last.end, i.end);
+    else merged.push({ start: i.start, end: i.end });
+  }
+  return merged;
+}
+
+/** `from` minus `remove`, where `remove` is merged and sorted. */
+function subtractIntervals(from: Interval[], remove: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  for (const i of from) {
+    let start = i.start;
+    for (const r of remove) {
+      if (r.end <= start) continue;
+      if (r.start >= i.end) break;
+      if (r.start > start) out.push({ start, end: r.start });
+      start = Math.max(start, r.end);
+      if (start >= i.end) break;
+    }
+    if (start < i.end) out.push({ start, end: i.end });
+  }
+  return out;
 }
 
 /** Stage of a feature at an instant, from its stage changes, else its current stage. */

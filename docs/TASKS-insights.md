@@ -100,6 +100,9 @@ type Autonomy = {
   wastedSpendShare: number | null;    // cost on features back in Idea or stalled 7+ days / all priced cost
   attentionEntropy: number | null;    // −Σ p log2 p over features' share of attention
   promptedSwitchShare: number | null; // switches into a feature whose agent was needs_you at that moment / switches
+  resumptionP50Ms: number | null;     // I.9: end of a desktop idle row → next prompt_submitted on that machine (within 30 min)
+  resumptionP90Ms: number | null;
+  resumptions: number;                // returns from idle followed by a prompt within 30 min, the n of the two above
 };
 autonomy(days, inputs, options): Autonomy;
 ```
