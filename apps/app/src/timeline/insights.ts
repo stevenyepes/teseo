@@ -1,4 +1,6 @@
 import { deriveDay, type Interval, type Segment, type TimelineInputs, type TimelineOptions } from './deriveTimeline';
+import { stalledFeatures } from './stalled';
+import { percentile } from './stats';
 import { localDayBounds, minutes, systemTimeZone, toMs } from './time';
 
 export type InsightsOptions = TimelineOptions & {
@@ -76,7 +78,6 @@ export type Insights = {
 /** Events this far outside a day still decide its sessions (the engine's 180 minute gap). */
 const MARGIN = minutes(180);
 const ATTENTION = new Set(['discovery', 'testing', 'reviewing', 'steering']);
-const IN_PROGRESS = new Set(['discovery', 'orchestrating', 'testing']);
 
 /**
  * Numbers for the Insights view over a span of local days, usually several weeks.
@@ -186,11 +187,9 @@ export function insights(days: readonly string[], inputs: TimelineInputs, option
   const doneAt = new Map<string, number>();
   const startedAt = new Map<string, number>();
   const leftIdeaAt = new Map<string, number>();
-  const lastMove = new Map<string, number>();
   for (const c of inputs.stageChanges) {
     const t = toMs(c.changed_at);
     if (!c.feature_id || !Number.isFinite(t) || t > now) continue;
-    lastMove.set(c.feature_id, Math.max(t, lastMove.get(c.feature_id) ?? 0));
     if (c.to_stage === 'orchestrating' && !startedAt.has(c.feature_id)) startedAt.set(c.feature_id, t);
     if (c.to_stage && c.to_stage !== 'idea' && !leftIdeaAt.has(c.feature_id)) leftIdeaAt.set(c.feature_id, t);
     if (c.to_stage === 'done' && t >= first && t < last) doneAt.set(c.feature_id, Math.max(t, doneAt.get(c.feature_id) ?? 0));
@@ -203,16 +202,14 @@ export function insights(days: readonly string[], inputs: TimelineInputs, option
     if (start !== undefined && start < t) cycles.push(t - start);
   }
 
-  const quietFor = minutes((options.stalledDays ?? 7) * 24 * 60);
-  const until = Math.min(last, now);
-  const stalled = inputs.features
-    .filter((f) => IN_PROGRESS.has(f.stage ?? ''))
-    .map((f) => {
-      const seen = Math.max(lastTracked.get(f.id) ?? 0, lastMove.get(f.id) ?? 0, toMs(f.stage_changed_at) || 0);
-      return { featureId: f.id, quietMs: until - seen };
-    })
-    .filter((s) => s.quietMs >= quietFor && s.quietMs < until)
-    .sort((a, b) => b.quietMs - a.quietMs || a.featureId.localeCompare(b.featureId));
+  const stalled = stalledFeatures(
+    inputs.features,
+    inputs.stageChanges,
+    lastTracked,
+    Math.min(last, now),
+    now,
+    options.stalledDays ?? 7,
+  );
 
   const sum = (pick: (d: DayInsight) => number) => byDay.reduce((n, d) => n + pick(d), 0);
   const trackedMs = sum((d) => d.trackedMs);
@@ -301,10 +298,4 @@ function mostAtOnce(intervals: readonly Interval[]): number {
     most = Math.max(most, open);
   }
   return most;
-}
-
-/** Nearest-rank percentile of an ascending list, or null when it is empty. */
-function percentile(sorted: readonly number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
 }
