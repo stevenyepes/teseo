@@ -27,6 +27,8 @@ export { dayView } from './day';
 export type { DaySession, DayView, RouteStretch } from './day';
 export { autonomy } from './autonomy';
 export type { Autonomy, AutonomyOptions } from './autonomy';
+export { flow } from './flow';
+export type { Flow, ReviewQueueDay } from './flow';
 export { insights } from './insights';
 export type { DayInsight, Insights, InsightsOptions, ProjectInsight } from './insights';
 export { concurrencyCeiling } from './concurrency';
