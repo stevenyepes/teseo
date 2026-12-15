@@ -4,7 +4,7 @@ Phased plan for building Teseo v1 from the merged scaffold (PR 1). Each task is 
 
 ## Status
 
-Wave 1 is merged (2026-12-10): T0.1, T0.2, T0.3, T1.1. Next is wave 2: T1.2, T2.1 then T2.2, T3.1 and T3.2, and T1.4.
+Every task is merged except T4.2 (dogfood start), which Steven drives. T4.1 shipped differently from its acceptance: no `eas.json`; the release workflows build signed APKs in CI (see `docs/releasing.md`) and #49 replaced the Expo icon. Work continues in `docs/TASKS-v2.md`.
 
 ## How to use this file
 
@@ -83,7 +83,7 @@ The CLI lane goes first on purpose: the weekly verdict needs at least 10 hours p
   - Token refresh is handled transparently; tests cover config read/write.
 - **Depends on:** none. **Scope:** `cli`. **Size:** M.
 
-### [ ] T1.2 `teseo sync` and automatic upload
+### [x] T1.2 `teseo sync` and automatic upload ([#8](https://github.com/stevenyepes/teseo/pull/8))
 
 - **Goal:** Queued hook events reach `agent_events` in Postgres and sync to every device.
 - **Context:** `cli/src/queue.rs` (JSONL queue), `supabase/migrations/*_init.sql` (`agent_events`). Hooks must never block: the hook path only appends; upload runs detached.
@@ -94,7 +94,7 @@ The CLI lane goes first on purpose: the weekly verdict needs at least 10 hours p
   - Events appear in the app's database (verify with the local stack).
 - **Depends on:** T1.1. **Scope:** `cli`. **Size:** M.
 
-### [ ] T1.3 `teseo start` and `teseo test`
+### [x] T1.3 `teseo start` and `teseo test` ([#16](https://github.com/stevenyepes/teseo/pull/16))
 
 - **Goal:** Link the current repo and branch to a feature, and toggle testing from the terminal (J2, J4).
 - **Context:** `features` (`slug`, `repo_path`, `branch`, `stage`), `feature_stage_changes`, `testing_sessions`. App equivalents in `apps/app/src/features/board/actions.ts`; mirror their rules (stage change row on every move, bounce-back on testing to orchestrating).
@@ -104,7 +104,7 @@ The CLI lane goes first on purpose: the weekly verdict needs at least 10 hours p
   - Clear error with no network; never called from hooks.
 - **Depends on:** T1.1. **Scope:** `cli`. **Size:** M.
 
-### [ ] T1.4 Codex hooks
+### [x] T1.4 Codex hooks ([#9](https://github.com/stevenyepes/teseo/pull/9))
 
 - **Goal:** Codex sessions produce the same five event kinds as Claude Code.
 - **Context:** [Codex hooks docs](https://developers.openai.com/codex/hooks); `cli/src/event.rs` maps Claude Code JSON. Steven uses the Codex app: confirm the app runs the same hooks as the CLI.
@@ -171,7 +171,7 @@ Every screen follows `DESIGN.md`; run Impeccable's critique locally before openi
 - **Acceptance:** Opens from the FAB and the rail; saves offline; last project remembered on device; timed manually on Android under 10 s.
 - **Depends on:** T0.2. **Scope:** `app`. **Size:** S.
 
-### [ ] T3.3 Feature detail
+### [x] T3.3 Feature detail ([#17](https://github.com/stevenyepes/teseo/pull/17))
 
 - **Goal:** J2 and J5: see and edit a feature, and its totals.
 - **Acceptance:** Title, why, slug, spec URL, stage controls (including testing toggle and bounce), linked repo and branch, Done with optional PR or commit ref; totals for discovery, steering, waiting, testing, bounce-backs, calendar days (from T2.3).
@@ -199,7 +199,7 @@ Every screen follows `DESIGN.md`; run Impeccable's critique locally before openi
 
 ## Phase 4: On the phone and in daily use
 
-### [ ] T4.1 Android development build
+### [x] T4.1 Android development build ([#24](https://github.com/stevenyepes/teseo/pull/24), [#49](https://github.com/stevenyepes/teseo/pull/49))
 
 - **Goal:** Teseo runs on Steven's Android phone with PowerSync native.
 - **Context:** CLAUDE.md Gotchas (no Expo Go); `app.json` (icons and splash still Expo defaults).
