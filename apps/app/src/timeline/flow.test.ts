@@ -291,7 +291,7 @@ describe('flow review queue', () => {
     expect(f.reviewQueue[0].oldestMs).toBe(10 * 60 * MIN + 50 * MIN - 7.5 * 60 * MIN); // PR since 07:30, sample 10:50
   });
 
-  it('samples 12 weeks in under 200 ms', () => {
+  it('samples 12 weeks in under 200 ms (1 s on CI runners)', () => {
     // Weekdays with three features started and finished each, about three times real use.
     const days = span(84);
     const events: EventRow[] = [];
@@ -343,6 +343,7 @@ describe('flow review queue', () => {
     }
     expect(f.reviewQueue.length).toBe(60);
     expect(f.throughputPerWeek).toBe(15);
-    expect(elapsed).toBeLessThan(200);
+    // CI runners are slower and share CPU; the CI bound only catches a blow-up, not drift.
+    expect(elapsed).toBeLessThan(process.env.CI ? 1000 : 200);
   });
 });
