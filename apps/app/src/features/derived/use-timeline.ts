@@ -167,7 +167,7 @@ export function useInsights(
   days: readonly string[],
   now: number,
   timeZone: string = systemTimeZone(),
-): { insights: Insights; inputs: Inputs; from: number; until: number; isLoading: boolean } {
+): { insights: Insights; inputs: Inputs; from: number; until: number; hasPresence: boolean; isLoading: boolean } {
   const first = days[0];
   const last = days[days.length - 1];
   const baselineDays = useMemo(
@@ -197,5 +197,10 @@ export function useInsights(
     () => insights(days, inputs, { timeZone, now: new Date(until), baselineDays }),
     [days, inputs, timeZone, until, baselineDays],
   );
-  return { insights: value, inputs, from: bounds.start, until, isLoading: isLoading || cycleStart.isLoading };
+  // I.14: whether any presence row overlaps the span; without one, attention rests on the 15-minute guess.
+  const hasPresence = useMemo(
+    () => (inputs.presence ?? []).some((p) => Date.parse(p.started_at ?? '') < until && Date.parse(p.ended_at ?? '') > bounds.start),
+    [inputs.presence, until, bounds.start],
+  );
+  return { insights: value, inputs, from: bounds.start, until, hasPresence, isLoading: isLoading || cycleStart.isLoading };
 }
