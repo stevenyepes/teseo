@@ -49,6 +49,8 @@ Two machines, or two syncs, creating the same row then write the same id, and th
 
 `main`, `master`, `develop`, `release/*`, the project's `default_branch`, and detached HEAD. Their sessions count toward the project as "Unassigned in <project>".
 
+Helper agents: a subagent in its own worktree gets a branch named `worktree-agent-<hex>`. It creates no feature and no link (V2.20), and its events stay in the piece of the session that started it.
+
 ### Link keys (V2.3)
 
 The engine links pieces of work, not whole sessions. A session is split where its main agent switches branch; the first piece's key is the session id, later pieces are `<session id>#<id of their first event>`. A subagent reporting another repo or branch (its own worktree) gets a piece of its own. `reassign_session` overrides take a piece key (that piece only) or a session id (every piece); Today's Assign writes the piece key. `deriveDay` returns `links` and `projectLinks` by piece key.
@@ -121,11 +123,20 @@ Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 star
 
 Hide a project from the app, and mark auto-created projects in the project picker. Not scheduled yet; they don't block phases 2 to 4.
 
+### [ ] V2.20 Clean features and honest sync
+
+- **Goal:** the board and every number count features, not helper agents or finished work, and a device that stopped syncing says so.
+- **Built:**
+  - Helper branches (`worktree-agent-<hex>`) create no feature in `teseo sync`, and the engine keeps their events with the session that started them, so one feature with five helpers counts as one in flight. Features an older CLI made for them are left out of the app's lists and numbers unless named; their rows stay.
+  - `teseo sync` moves a feature to Done when its pull request merged, dated at the merge, from Discovery or Orchestrating only, with no other PR open and no stage change since the merge. Feature detail offers Undo, which removes the move from the history. This replaces the spec's Q4 answer (suggest Done, never move).
+  - Screens say "Not synced since …" when a device has been disconnected for over 10 minutes, and Today shows no zeros for a day it may not have. The daily smoke run also checks that prod answers.
+- **Scope:** `cli`, `app`, `ci`. **Size:** M. No schema change.
+
 ## Phases 2 to 4 contract
 
 Phases 2 (agents and outcomes), 3 (pull requests) and 4 (tokens) run as one wave of three lanes: CLI (`cli/`), Engine (`apps/app/src/timeline/`) and UI (`apps/app/src/app`, `apps/app/src/features`). Each lane works through its phases in order, and they merge phase by phase: all of phase 2, then 3, then 4. V2.8 ships the whole schema for the three phases first, so no lane waits on a migration. A task that needs to change this contract edits it in its PR.
 
-Decisions taken from the spec's recommended answers (approved 2026-12-11): store the agent's task subjects but nothing else it writes (Q9); GitHub access through `gh auth token`, else a read-only token from `teseo login --github` (Q5); a merged PR suggests Done with one tap instead of moving the feature (Q4); tokens first, dollars only as "API-price equivalent" (Q6); personal GitLab and work MRs wait (Q10).
+Decisions taken from the spec's recommended answers (approved 2026-12-11): store the agent's task subjects but nothing else it writes (Q9); GitHub access through `gh auth token`, else a read-only token from `teseo login --github` (Q5); a merged PR suggests Done with one tap instead of moving the feature (Q4, replaced by V2.20); tokens first, dollars only as "API-price equivalent" (Q6); personal GitLab and work MRs wait (Q10).
 
 ### Schema (V2.8, migration `20261214000000_agents_prs_tokens.sql`)
 

@@ -1,3 +1,15 @@
+const HEX = '[0-9a-f]';
+/** `isHelperBranch` (timeline/helperBranch.ts) in SQL, for a `feature_branches` row `b`. */
+const HELPER_BRANCH = `(b.branch GLOB 'worktree-agent-${HEX.repeat(8)}*' AND b.branch NOT GLOB 'worktree-agent-*[^0-9a-f]*')`;
+/**
+ * True for a `features` row `f` that only exists because an older CLI saw a helper agent's
+ * branch. Every list leaves these out; the rows stay, and naming one brings it back.
+ */
+export const IS_HELPER_FEATURE = `(
+  COALESCE(f.origin, '') = 'auto_branch' AND COALESCE(f.title_generated, 0) = 1
+  AND EXISTS (SELECT 1 FROM feature_branches b WHERE b.feature_id = f.id)
+  AND NOT EXISTS (SELECT 1 FROM feature_branches b WHERE b.feature_id = f.id AND NOT ${HELPER_BRANCH}))`;
+
 /**
  * Inputs for the timeline engine, bounded by a time range [from, to] (ISO strings).
  * Stage changes and features are not bounded below: a feature's stage at any minute
@@ -9,12 +21,14 @@ export const TIMELINE_EVENTS_SQL = `
   FROM agent_events
   WHERE occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at`;
 export const TIMELINE_FEATURES_SQL = `
-  SELECT id, project_id, title, slug, stage, repo_path, branch, stage_changed_at FROM features`;
+  SELECT f.id, f.project_id, f.title, f.slug, f.stage, f.repo_path, f.branch, f.stage_changed_at FROM features f
+  WHERE NOT ${IS_HELPER_FEATURE}`;
 export const TIMELINE_PROJECTS_SQL = `SELECT id, name, repo_name, repo_key, default_branch FROM projects`;
 export const TIMELINE_FEATURE_BRANCHES_SQL = `SELECT feature_id, project_id, branch, created_at FROM feature_branches`;
 export const TIMELINE_CHANGES_SQL = `
   SELECT feature_id, from_stage, to_stage, changed_at FROM feature_stage_changes
-  WHERE changed_at <= ? ORDER BY changed_at`;
+  WHERE changed_at <= ? AND feature_id NOT IN (SELECT f.id FROM features f WHERE ${IS_HELPER_FEATURE})
+  ORDER BY changed_at`;
 export const TIMELINE_TESTING_SQL = `
   SELECT id, feature_id, started_at, ended_at FROM testing_sessions
   WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`;

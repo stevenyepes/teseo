@@ -446,6 +446,31 @@ describe('linkWork', () => {
       expect(keys.get('w2')).toBe('s#w1');
     });
 
+    it('helper agents in their own worktrees stay in the piece of the session that started them', () => {
+      const helper = (n: number) => `worktree-agent-a2ad66611349c88a${n}`;
+      const events = [
+        v2('s', 'feat/one', at('10:00'), { id: 'a1' }),
+        v2('s', helper(1), at('10:05'), { id: 'h1', agent_id: 'agent-1', kind: 'agent_active' }),
+        v2('s', helper(2), at('10:06'), { id: 'h2', agent_id: 'agent-2', kind: 'agent_active' }),
+        v2('s', 'feat/one', at('10:07'), { id: 'a2', kind: 'agent_active' }),
+      ];
+      // A link an older CLI made for the helper's branch doesn't count.
+      const old = [...branches, branchLink('f-two', helper(1))];
+      const { features, keys } = link(events, [one, two], old);
+      expect([...features.entries()]).toEqual([['s', 'f-one']]);
+      expect([...keys.values()]).toEqual(['s', 's', 's', 's']);
+    });
+
+    it('a helper seen before its session takes the place the session reports next', () => {
+      const events = [
+        v2('s', 'worktree-agent-a2ad66611349c88af', at('10:00'), { id: 'h1', agent_id: 'agent-1' }),
+        v2('s', 'feat/one', at('10:05'), { id: 'a1' }),
+      ];
+      const { features, keys } = link(events, [one], branches);
+      expect([...features.entries()]).toEqual([['s', 'f-one']]);
+      expect(keys.get('h1')).toBe('s');
+    });
+
     it('an override on the whole session covers every piece, and one on a piece only that piece', () => {
       const events = [v2('s', 'feat/one', at('10:00'), { id: 'a1' }), v2('s', 'feat/two', at('10:20'), { id: 'b1' })];
       const whole = link(events, [one, two, inbox], branches, [reassign('s', 'f-inbox', '2026-12-10T20:00:00.000Z')]);

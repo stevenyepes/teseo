@@ -111,6 +111,7 @@ export function FeatureDetail({ id }: Props) {
         <BranchesSection feature={feature} />
         <PullRequestsSection
           featureId={feature.id}
+          doneRef={feature.done_ref ?? null}
           stage={stage}
           testingActive={!!feature.testing_active}
           prs={work.prs}

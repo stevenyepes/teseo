@@ -2,7 +2,7 @@ name: Hosted smoke test
 
 # Runs the E2E suite against a hosted backend (Supabase + PowerSync Cloud) as a dedicated
 # test user. Daily against beta, so breakage shows up early and beta's free tiers never
-# pause (your own use keeps prod awake); promote.yml runs it against prod after each release.
+# pause (your own use keeps prod awake, and prod-up fails the run if it went away anyway); promote.yml runs it against prod after each release.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -23,6 +23,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only asks whether prod answers: no sign-in and no rows. A deactivated PowerSync instance
+  # loses its DNS name, and until now the first sign of it was a phone stuck on Offline.
+  prod-up:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: ${{ vars.PROD_SUPABASE_URL }}
+      ANON_KEY: ${{ vars.PROD_SUPABASE_ANON_KEY }}
+      POWERSYNC_URL: ${{ vars.PROD_POWERSYNC_URL }}
+    steps:
+      - name: Supabase answers
+        run: |
+          curl -fsS --retry 3 --retry-all-errors --max-time 20 -o /dev/null -H "apikey: $ANON_KEY" "$SUPABASE_URL/auth/v1/health"
+      - name: PowerSync answers
+        if: always()
+        run: |
+          curl -fsS --retry 3 --retry-all-errors --max-time 20 -o /dev/null "$POWERSYNC_URL/probes/liveness" ||
+            { echo "::error::Prod PowerSync does not answer, so no device syncs. Reactivate the instance (docs/hosting.md, Troubleshooting)."; exit 1; }
+
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20

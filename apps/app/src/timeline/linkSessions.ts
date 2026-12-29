@@ -1,3 +1,4 @@
+import { isHelperBranch } from './helperBranch';
 import { byTimeThenKind } from './order';
 import { toMs } from './time';
 import type {
@@ -43,7 +44,9 @@ export function linkSessions(
  * pieces get `<session id>#<id of their first event>`. Subagent events (`agent_id`)
  * belong to their parent's current piece, unless they report another repo or branch
  * (a subagent in its own worktree): then each such subagent and place gets a piece of
- * its own. Events with neither repo nor branch stay in the current piece.
+ * its own. Events with neither repo nor branch stay in the current piece, and so do events
+ * on a helper agent's own worktree branch (`isHelperBranch`): one feature worked on by five
+ * helpers is one piece, not six.
  *
  * Feature, first match wins:
  * 0. The latest `reassign_session` override for the piece's link key or for its whole
@@ -106,7 +109,8 @@ type Place = {
   repoPath: string | null;
   branch: string | null;
 };
-type Piece = { key: string; sessionId: string; place: Place; agentId?: string };
+/** `borrowed`: opened by a helper before its session said where it works, so the next real place replaces it. */
+type Piece = { key: string; sessionId: string; place: Place; agentId?: string; borrowed?: boolean };
 
 function placeOf(e: EventRow): Place {
   return {
@@ -156,8 +160,17 @@ function splitSessions(events: readonly EventRow[]): {
     const fits = (p: Piece) => !hasPlace(place) || !hasPlace(p.place) || samePlace(p.place, place);
     let piece: Piece;
 
-    if (current && fits(current)) {
-      if (!hasPlace(current.place)) current.place = place;
+    if (isHelperBranch(place.branch)) {
+      piece = current ?? open(sessionId, { ...place, branch: null }, e.id);
+      if (!current) {
+        piece.borrowed = true;
+        main.set(sessionId, piece);
+      }
+    } else if (current && (current.borrowed || fits(current))) {
+      if (hasPlace(place) && (current.borrowed || !hasPlace(current.place))) {
+        current.place = place;
+        current.borrowed = false;
+      }
       piece = current;
     } else if (e.agent_id && hasPlace(place)) {
       // A subagent somewhere else than its parent, e.g. in its own worktree.

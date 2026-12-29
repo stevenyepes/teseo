@@ -11,6 +11,8 @@
 //! - Events of hidden projects are dropped before upload.
 //! - `main`, `master`, `develop`, `release/*`, the default branch and detached HEAD
 //!   stay unassigned.
+//! - The branch of a helper agent's own worktree (`worktree-agent-<hex>`) gets nothing:
+//!   its work belongs to the session that started it (engine: `linkSessions.ts`).
 //! - Otherwise a branch keeps its existing link, takes over a `teseo start` link
 //!   (`features.repo_path` + `branch`), links to an Idea or Discovery feature with the
 //!   same slug (moving it to Orchestrating), or gets a new Orchestrating feature.
@@ -77,6 +79,12 @@ pub struct LinkFeature {
     /// True while the title is the one made from the branch.
     #[serde(default)]
     pub title_generated: bool,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub stage_changed_at: Option<String>,
+    #[serde(default)]
+    pub done_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -270,7 +278,7 @@ pub fn plan(
         };
 
         for branch in branches {
-            if stays_unassigned(branch, default_branch.as_deref()) {
+            if stays_unassigned(branch, default_branch.as_deref()) || is_helper_branch(branch) {
                 continue;
             }
             if !linked_branches.insert((project_id.clone(), branch.to_owned())) {
@@ -473,6 +481,17 @@ pub fn stays_unassigned(branch: &str, default_branch: Option<&str>) -> bool {
         || default_branch == Some(branch)
 }
 
+/// The branch Claude Code gives a subagent that works in a worktree of its own. Same rule as
+/// `isHelperBranch` in the app (`apps/app/src/timeline/helperBranch.ts`).
+pub fn is_helper_branch(branch: &str) -> bool {
+    branch.strip_prefix("worktree-agent-").is_some_and(|id| {
+        id.len() >= 8
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    })
+}
+
 const PREFIXES: &[&str] = &[
     "feat/",
     "feature/",
@@ -614,6 +633,9 @@ mod tests {
             repo_path: None,
             branch: None,
             title_generated: false,
+            created_at: None,
+            stage_changed_at: None,
+            done_ref: None,
         }
     }
 
@@ -853,5 +875,24 @@ mod tests {
         let linked = link(&[event(None, None)], &mut store, OWNER, NOW, &FakeRepo).unwrap();
         assert_eq!(linked, Linked::default());
         assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn helper_agent_worktrees_create_no_feature() {
+        let snapshot = Snapshot {
+            projects: vec![project("p", Some(KEY), Some("teseo"))],
+            ..Snapshot::default()
+        };
+        let events = [event(Some(KEY), Some("worktree-agent-a2ad66611349c88af"))];
+        let plan = plan(&events, &snapshot, OWNER, NOW, &NoCheckout);
+        assert!(plan.is_empty(), "{plan:?}");
+        for own in [
+            "worktree-agent-inbox",
+            "worktree-agent-abc",
+            "worktree-bold_oak",
+            "feat/worktree-agent-a2ad66611349c88af",
+        ] {
+            assert!(!is_helper_branch(own), "{own}");
+        }
     }
 }
