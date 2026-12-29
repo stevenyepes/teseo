@@ -113,6 +113,16 @@ test('a new repo and branch become a project and a feature on the board', async 
     expect(projects.data).toHaveLength(1);
   });
 
+  await test.step('a helper agent in its own worktree creates no feature', async () => {
+    const helperTree = path.join(cli.home, `${repoName}-helper`);
+    git('worktree', 'add', '-q', '-b', `worktree-agent-${randomUUID().replaceAll('-', '').slice(0, 17)}`, helperTree);
+    cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: branchSession, cwd: helperTree });
+    cli.hook('claude-code', { hook_event_name: 'SessionEnd', session_id: branchSession, cwd: helperTree });
+    cli.run(['sync']);
+    const features = await supabase.from('features').select('id').eq('project_id', projectId);
+    expect(features.data).toEqual([{ id: featureId }]);
+  });
+
   await test.step('the web board shows the feature with its Name me pill', async () => {
     await page.goto('/');
     await page.getByPlaceholder('Email').fill(user.email);
