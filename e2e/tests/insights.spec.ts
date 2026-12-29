@@ -89,11 +89,6 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
   cli.run(['machine', machineName]);
   const machineId: string = JSON.parse(fs.readFileSync(path.join(cli.home, 'machine.json'), 'utf8')).id;
 
-  const syncUntilOurs = () =>
-    expect
-      .poll(() => cli.sync(), { intervals: [500, 1000, 2000], timeout: 30_000 })
-      .not.toContain('Another sync is running');
-
   const session = `${SESSION_PREFIX}${randomUUID()}`;
   await test.step('hooks carry the permission mode and effort, and sync uploads them', async () => {
     cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: session, source: 'startup' });
@@ -102,7 +97,7 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
     // Not a valid mode: stored as null rather than rejected.
     cli.hook('claude-code', { hook_event_name: 'Stop', session_id: session, permission_mode: 'no spaces allowed' });
     cli.hook('claude-code', { hook_event_name: 'SessionEnd', session_id: session, reason: 'other', ...mode });
-    await syncUntilOurs();
+    cli.sync();
 
     await expect
       .poll(async () => (await supabase.from('agent_events').select('id').eq('session_id', session)).data?.length)
@@ -150,7 +145,7 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
       service.kill('SIGTERM');
       await exited;
     }
-    await syncUntilOurs();
+    cli.sync();
 
     await expect
       .poll(async () => (await supabase.from('presence_intervals').select('id').eq('machine_id', machineId)).data?.length)
