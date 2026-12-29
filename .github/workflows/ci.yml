@@ -70,7 +70,8 @@ jobs:
         run: docker logs teseo-powersync-powersync-1 2>&1 | tail -100
 
   commitlint:
-    if: github.event_name == 'pull_request'
+    # Dependabot's commit bodies have lines longer than commitlint allows.
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
