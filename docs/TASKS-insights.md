@@ -13,9 +13,9 @@ Planned 2026-12-15. Decisions from Steven the same day:
 
 The research's build order holds: insights from data Teseo already has, then presence and survival capture, then the experiment. Every number, threshold and verdict is deterministic code. Nothing derived is stored.
 
-Progress: the plan merged in #52. Wave 0 merged (I.1 #53). Wave 1 merged (I.2 #59, I.3 #62, I.4 #58, I.5 #54, I.6 #57, I.7 #55, I.8 #60, I.11 #56). Wave 2 merged (I.9 #61, I.10 #64, I.12 #63, I.13 #66). Wave 3 merged (I.13b #68, I.14 #67, I.15 #65). I.16 adds `e2e/tests/insights.spec.ts` and the docs for the new capture and the experiment. **Promote to prod before installing a CLI built from I.5, I.6 or I.10 on a machine that syncs to prod** (`docs/hosting.md`).
+Progress: the plan merged in #52. Wave 0 merged (I.1 #53). Wave 1 merged (I.2 #59, I.3 #62, I.4 #58, I.5 #54, I.6 #57, I.7 #55, I.8 #60, I.11 #56). Wave 2 merged (I.9 #61, I.10 #64, I.12 #63, I.13 #66). Wave 3 merged (I.13b #68, I.14 #67, I.15 #65). Wave 4 merged (I.16 #69: `e2e/tests/insights.spec.ts` and the docs for the new capture and the experiment). The phase is done and on prod since v1.3.0 (2026-12-15), so a CLI built from `main` can sync to prod.
 
-**Real data is the true dependency.** T4.2 (dogfood) is still open, and every verdict below needs weeks of real days; the experiment needs about 20 working days. Start dogfooding as soon as possible, independent of these tasks.
+**Real data is the true dependency.** T4.2 (dogfood) is still open: the Linux machine records and syncs to prod, the Mac and the phone are not confirmed yet. Every verdict below needs weeks of real days; the experiment needs about 20 working days.
 
 ## Contract
 
@@ -311,7 +311,7 @@ The floor keeps a flat or zero baseline from dividing by zero. Every figure is a
 
 ### Wave 4
 
-#### [ ] I.16 End-to-end check and docs
+#### [x] I.16 End-to-end check and docs
 
 - **Goal:** The whole phase works against the local stack.
 - **Acceptance:** an e2e spec covering presence rows from the CLI and the app syncing, permission mode on events, PR stats from fixtures, an experiment day and rating syncing, and the Insights screen showing the new cards; `README.md` and `docs/` describe the new capture (what is recorded and what never is) and the experiment.
