@@ -4,7 +4,7 @@ Phased plan for building Teseo v1 from the merged scaffold (PR 1). Each task is 
 
 ## Status
 
-Every task is merged except T4.2 (dogfood start), which Steven drives. T4.1 shipped differently from its acceptance: no `eas.json`; the release workflows build signed APKs in CI (see `docs/releasing.md`) and #49 replaced the Expo icon. Work continues in `docs/TASKS-v2.md`.
+Every task is merged except T4.2 (dogfood start), which Steven drives: the Linux machine records and syncs to prod; the Mac, the phone and one fully reviewed day are left. T4.1 shipped differently from its acceptance: no `eas.json`; the release workflows build signed APKs in CI (see `docs/releasing.md`) and #49 replaced the Expo icon. Work continues in `docs/TASKS-v2.md`.
 
 ## How to use this file
 
