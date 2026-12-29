@@ -1,4 +1,5 @@
 import type { Feature } from '@/db/schema';
+import { IS_HELPER_FEATURE } from '@/features/derived/queries';
 
 /** One feature with its project name and whether the testing timer runs. */
 export const FEATURE_SQL = `
@@ -37,7 +38,7 @@ export const FEATURE_BRANCH_PLACES_SQL = `
 export const MERGE_CANDIDATES_SQL = `
   SELECT f.id, f.title, f.title_generated, f.stage, f.created_at, p.name AS project_name
   FROM features f LEFT JOIN projects p ON p.id = f.project_id
-  WHERE f.id != ?1
+  WHERE f.id != ?1 AND NOT ${IS_HELPER_FEATURE}
   ORDER BY (f.project_id IS (SELECT project_id FROM features WHERE id = ?1)) DESC,
     (f.stage = 'done'), f.stage_changed_at DESC`;
 

@@ -100,3 +100,4 @@ A new CLI that writes new columns or tables needs its migration on the backend i
 - **Still talking to localhost after editing `.env.local`:** Expo reads `EXPO_PUBLIC_*` only at startup; restart `npm run web`.
 - **PowerSync can't connect to the database:** use the **Direct connection** string, not the pooler; the pooler does not support logical replication. Check the `powersync_role` password.
 - **Everything stopped after a quiet week:** restore the paused Supabase project and reactivate the PowerSync instance.
+- **The app says "Not synced since …" while online:** the PowerSync instance may be deactivated; its host name then stops resolving. Reactivate it in the PowerSync dashboard. If its URL changed, update the `PROD_POWERSYNC_URL` (or `BETA_`) repository variable and release again. Nothing is lost: the CLI keeps uploading to Supabase, and devices catch up. The daily hosted smoke run checks that prod answers.

@@ -12,6 +12,7 @@ import { useFabScroll } from '@/features/shell/fab-scroll';
 import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { divider, List, OutlineButton } from '@/features/shell/ui';
+import { SyncNotice } from '@/features/sync/sync-notice';
 import { costLine, formatTokens, formatUsd } from '@/features/tokens/format';
 import { spacing, type, useColors } from '@/theme';
 import { addDays, type ConcurrencyCeiling, type DayInsight, type RankedCard, tokenTotals } from '@/timeline';
@@ -113,6 +114,7 @@ export function InsightsScreen() {
         </View>
       </HeaderBand>
       <View style={styles.container}>
+        <SyncNotice />
         {lead ? (
           <>
             <View style={styles.lead}>

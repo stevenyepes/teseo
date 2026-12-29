@@ -482,6 +482,12 @@ fn sync_command() -> Result<()> {
         );
     }
     let prs = &report.pull_requests;
+    if prs.finished > 0 {
+        println!(
+            "Moved {} features to Done after their pull request merged.",
+            prs.finished
+        );
+    }
     if prs.pull_requests > 0 || prs.renamed > 0 {
         println!(
             "Updated {} pull requests ({} new features, {} renamed after their PR).",

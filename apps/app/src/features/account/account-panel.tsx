@@ -7,6 +7,8 @@ import { isBackendConfigured } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 import { radius, spacing, type, useColors } from '@/theme';
 
+import { SyncNotice } from '@/features/sync/sync-notice';
+
 import { useSession } from './use-session';
 
 /** Sign-in and sync status. Hidden detail when no backend is configured. */
@@ -21,7 +23,13 @@ export function AccountPanel() {
       </Text>
     );
   }
-  return session ? <SyncStatus email={session.user.email ?? 'signed in'} /> : <SignInForm />;
+  if (!session) return <SignInForm />;
+  return (
+    <View style={styles.form}>
+      <SyncStatus email={session.user.email ?? 'signed in'} />
+      <SyncNotice />
+    </View>
+  );
 }
 
 function SyncStatus({ email }: { email: string }) {

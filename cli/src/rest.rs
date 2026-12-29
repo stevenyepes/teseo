@@ -247,7 +247,7 @@ impl LinkStore for Rest {
             &[
                 (
                     "select",
-                    "id,project_id,slug,stage,repo_path,branch,title_generated",
+                    "id,project_id,slug,stage,repo_path,branch,title_generated,created_at,stage_changed_at,done_ref",
                 ),
                 ("project_id", &filter),
             ],
@@ -287,7 +287,10 @@ impl PrStore for Rest {
         self.get(
             "pull_requests",
             &[
-                ("select", "id,updated_at,project_id,number,title"),
+                (
+                    "select",
+                    "id,updated_at,project_id,number,title,state,head_branch,merged_at,url",
+                ),
                 ("project_id", &filter),
             ],
         )

@@ -1,3 +1,5 @@
+import { IS_HELPER_FEATURE } from '@/features/derived/queries';
+
 /** Projects to pick from: archived and hidden ones are left out. Rows made here have a null `hidden`. */
 export const PROJECTS_SQL = `
   SELECT * FROM projects WHERE archived_at IS NULL AND COALESCE(hidden, 0) = 0 ORDER BY created_at`;
@@ -18,7 +20,7 @@ export const BOARD_SQL = `
     EXISTS (SELECT 1 FROM testing_sessions t
       WHERE t.feature_id = f.id AND t.ended_at IS NULL) AS testing_active
   FROM features f
-  WHERE f.project_id = ?
+  WHERE f.project_id = ? AND NOT ${IS_HELPER_FEATURE}
   ORDER BY f.stage_changed_at DESC`;
 
 export type BoardRow = {

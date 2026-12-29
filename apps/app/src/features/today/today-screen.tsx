@@ -19,6 +19,8 @@ import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, OutlineButton, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
+import { dayMayBeMissing } from '@/features/sync/status';
+import { SyncNotice, useSyncFacts } from '@/features/sync/sync-notice';
 import { spacing, type stateLine, type, useColors } from '@/theme';
 import { addDays, type DayView, type RouteStretch } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
@@ -42,6 +44,9 @@ export function TodayScreen() {
   const day = isDay(params.day) && params.day <= today ? params.day : today;
   const { view, inputs, isLoading } = useDayTimeline(day, now, timeZone);
   const [selected, setSelected] = useState<number | null>(null);
+  const sync = useSyncFacts();
+  // An empty day on a device that stopped syncing is unknown, not zero.
+  const unknown = view.stretches.length === 0 && sync !== null && dayMayBeMissing(sync, day, now, timeZone);
 
   const titles = useMemo(() => new Map(inputs.features.map((f) => [f.id, f.title ?? 'Untitled'])), [inputs.features]);
   const { data: machines } = useQuery<{ id: string; name: string | null }>(MACHINES_SQL);
@@ -79,7 +84,8 @@ export function TodayScreen() {
         <TodayCondition day={day} today={today} inputs={inputs} now={now} timeZone={timeZone} />
       </HeaderBand>
       <View style={styles.container}>
-        <Summary view={view} />
+        <SyncNotice />
+        {unknown ? null : <Summary view={view} />}
         <DayRating day={day} today={today} trackedHours={view.metrics.trackedHours} />
         <RunsSummary metrics={view.agents} />
         <PrSummaryRows metrics={view.prs} />
@@ -119,7 +125,7 @@ export function TodayScreen() {
               }
             />
           </Section>
-        ) : isLoading ? null : (
+        ) : isLoading || unknown ? null : (
           <Text style={[type.body, { color: colors.ink2 }]}>
             {isToday
               ? 'Nothing tracked yet today. Agent hooks and the testing toggle draw the route as you work.'
