@@ -25,7 +25,7 @@ RUN test -n "$EXPO_PUBLIC_SUPABASE_URL" && test -n "$EXPO_PUBLIC_SUPABASE_ANON_K
 WORKDIR /src/apps/app
 RUN APP_VARIANT=$APP_VARIANT npx expo export --platform web --output-dir /out
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY deploy/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /out /usr/share/nginx/html
 EXPOSE 8080
