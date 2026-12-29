@@ -12,6 +12,8 @@
 //! every open PR, since a check run finishing doesn't change `updated_at`. A changed PR is also
 //! read once from `/pulls/{n}` for its size, `merge_commit_sha` and the PR it reverts (I.6).
 //! Bodies are read for the revert rule and never stored.
+//!
+//! Merged work moves on by itself (V2.20): see `finish_merged`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,6 +55,14 @@ pub struct StoredPr {
     pub number: Option<i64>,
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub head_branch: Option<String>,
+    #[serde(default)]
+    pub merged_at: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 /// The linking tables plus `pull_requests`; `Rest` in production.
@@ -71,6 +81,8 @@ pub struct PollReport {
     pub features_created: usize,
     /// Features named after their branch that took their PR's title.
     pub renamed: usize,
+    /// Features moved to Done because their pull request merged.
+    pub finished: usize,
     /// Repos skipped because GitHub refused or failed, with the reason.
     pub skipped: Vec<String>,
 }
@@ -338,7 +350,89 @@ pub fn poll(
         }
     }
     report.renamed = renamed.len();
+    report.finished = finish_merged(store, &ids, &features, &branches, owner_id)?;
     Ok(report)
+}
+
+/// Moves features whose pull request merged to Done, dated at the merge, and returns how many.
+///
+/// Only from Discovery or Orchestrating: a feature in Testing is being checked by hand, so it
+/// stays until Steven finishes it. Not while another PR of the feature is open. And not when
+/// its stage changed after the merge: that move, or undoing this one, was Steven's decision.
+/// A feature still in the stage it was created in is the exception, because sync can create
+/// it after its PR already merged; its move is dated at the creation, never before it.
+fn finish_merged(
+    store: &mut impl PrStore,
+    project_ids: &[String],
+    features: &[link::LinkFeature],
+    branches: &[link::LinkBranch],
+    owner_id: &str,
+) -> Result<usize> {
+    let time = |text: &Option<String>| text.as_deref().and_then(parse_time);
+    let prs = store.pull_requests(project_ids)?;
+    let mut finished = 0;
+    for feature in features {
+        if !matches!(feature.stage.as_str(), "discovery" | "orchestrating") {
+            continue;
+        }
+        let own: Vec<&StoredPr> = prs
+            .iter()
+            .filter(|pr| {
+                pr.project_id.as_deref() == Some(feature.project_id.as_str())
+                    && pr.head_branch.as_deref().is_some_and(|head| {
+                        // The same rule as the engine: a branch link wins over a v1 branch.
+                        match branches
+                            .iter()
+                            .find(|b| b.project_id == feature.project_id && b.branch == head)
+                        {
+                            Some(link) => link.feature_id == feature.id,
+                            None => feature.branch.as_deref() == Some(head),
+                        }
+                    })
+            })
+            .collect();
+        if own.iter().any(|pr| pr.state.as_deref() == Some("open")) {
+            continue;
+        }
+        let Some((merged_at, pr)) = own
+            .iter()
+            .filter(|pr| pr.state.as_deref() == Some("merged"))
+            .filter_map(|pr| Some((time(&pr.merged_at)?, pr)))
+            .max_by_key(|(at, _)| *at)
+        else {
+            continue;
+        };
+        let Some(changed_at) = time(&feature.stage_changed_at) else {
+            continue;
+        };
+        let never_moved = time(&feature.created_at) == Some(changed_at);
+        if changed_at > merged_at && !never_moved {
+            continue;
+        }
+        let done_at = format_time(merged_at.max(changed_at));
+        let id = Uuid::new_v5(
+            &NAMESPACE,
+            format!("stage:{owner_id}:{}:{}:done", feature.id, pr.id).as_bytes(),
+        );
+        // The history first: a retry after a failure here writes the same id again.
+        store.upsert_rows(
+            "feature_stage_changes",
+            &[json!({
+                "id": id.to_string(),
+                "feature_id": feature.id,
+                "from_stage": feature.stage,
+                "to_stage": "done",
+                "changed_at": done_at,
+            })],
+        )?;
+        let mut changes = json!({ "stage": "done", "stage_changed_at": done_at });
+        if feature.done_ref.is_none() {
+            changes["done_ref"] = json!(pr.url);
+        }
+        store.patch_row("features", &feature.id, &changes)?;
+        finished += 1;
+    }
+    Ok(finished)
 }
 
 /// A PR title as a feature title: without a conventional commit prefix (`feat(app): `), first
@@ -703,6 +797,7 @@ mod tests {
         prs: BTreeMap<String, Value>,
         pr_events: BTreeMap<String, Value>,
         patches: Vec<(String, String, Value)>,
+        stage_changes: Vec<Value>,
     }
 
     impl LinkStore for Memory {
@@ -721,6 +816,7 @@ mod tests {
                 match table {
                     "features" => self.features.push(serde_json::from_value(row.clone())?),
                     "feature_branches" => self.branches.push(serde_json::from_value(row.clone())?),
+                    "feature_stage_changes" => self.stage_changes.push(row.clone()),
                     "pr_events" => {
                         self.pr_events.entry(id).or_insert_with(|| row.clone());
                     }
@@ -734,6 +830,12 @@ mod tests {
                 && changes["title_generated"] == false
             {
                 f.title_generated = false;
+            }
+            if let Some(f) = self.features.iter_mut().find(|f| f.id == id)
+                && let Some(stage) = changes["stage"].as_str()
+            {
+                f.stage = stage.to_owned();
+                f.stage_changed_at = changes["stage_changed_at"].as_str().map(str::to_owned);
             }
             self.patches
                 .push((table.to_owned(), id.to_owned(), changes.clone()));
@@ -790,6 +892,9 @@ mod tests {
             repo_path: None,
             branch: None,
             title_generated,
+            created_at: None,
+            stage_changed_at: None,
+            done_ref: None,
         });
         store.branches.push(LinkBranch {
             project_id: PROJECT.into(),
@@ -1119,6 +1224,81 @@ mod tests {
         assert_eq!(report.skipped.len(), 1);
         assert!(report.skipped[0].starts_with("stevenyepes/teseo: "));
         assert!(store.prs.is_empty());
+    }
+
+    const CREATED: &str = "2026-12-13T09:00:00+00:00";
+    const MERGED: &str = "2026-12-13T12:00:00Z";
+
+    /// Feature `f` in Orchestrating on `feat/x`, with one stored PR per (number, state).
+    fn finishing(prs: &[(i64, &str)]) -> Memory {
+        let mut store = store();
+        feature("f", "feat/x", false, &mut store);
+        store.features[0].created_at = Some(CREATED.into());
+        store.features[0].stage_changed_at = Some(CREATED.into());
+        for (number, state) in prs {
+            let id = pull_request_id(PROJECT, *number).to_string();
+            store.prs.insert(
+                id.clone(),
+                json!({
+                    "id": id, "project_id": PROJECT, "number": number, "state": state,
+                    "head_branch": "feat/x", "updated_at": MERGED, "url": format!("https://pr/{number}"),
+                    "merged_at": (*state == "merged").then_some(MERGED),
+                }),
+            );
+        }
+        store
+    }
+
+    fn finish(store: &mut Memory) -> usize {
+        let (features, branches) = (store.features.clone(), store.branches.clone());
+        finish_merged(store, &[PROJECT.into()], &features, &branches, OWNER).unwrap()
+    }
+
+    #[test]
+    fn a_merged_pr_finishes_its_feature_once() {
+        let mut store = finishing(&[(1, "merged"), (2, "closed")]);
+        assert_eq!(finish(&mut store), 1);
+        let change = &store.stage_changes[0];
+        assert_eq!(change["from_stage"], "orchestrating");
+        assert_eq!(change["to_stage"], "done");
+        assert_eq!(change["changed_at"], MERGED);
+        assert_eq!(
+            store.patches[0].2,
+            json!({ "stage": "done", "stage_changed_at": MERGED, "done_ref": "https://pr/1" })
+        );
+        assert_eq!(finish(&mut store), 0);
+
+        // Undone in the app, or moved back by hand: stays where Steven put it.
+        store.features[0].stage = "orchestrating".into();
+        store.features[0].stage_changed_at = Some("2026-12-13T13:00:00Z".into());
+        assert_eq!(finish(&mut store), 0);
+        assert_eq!(store.stage_changes.len(), 1);
+    }
+
+    #[test]
+    fn an_open_pr_or_hand_testing_keeps_the_feature_going() {
+        assert_eq!(finish(&mut finishing(&[(1, "merged"), (2, "open")])), 0);
+        assert_eq!(finish(&mut finishing(&[(1, "closed")])), 0);
+        for stage in ["idea", "testing", "done"] {
+            let mut store = finishing(&[(1, "merged")]);
+            store.features[0].stage = stage.into();
+            assert_eq!(finish(&mut store), 0, "{stage}");
+        }
+        // The branch was linked to another feature since.
+        let mut store = finishing(&[(1, "merged")]);
+        store.features[0].branch = Some("feat/x".into());
+        store.branches[0].feature_id = "other".into();
+        assert_eq!(finish(&mut store), 0);
+    }
+
+    #[test]
+    fn a_feature_created_after_its_merge_finishes_at_its_creation() {
+        let mut store = finishing(&[(1, "merged")]);
+        let late = "2026-12-13T18:00:00Z";
+        store.features[0].created_at = Some(late.into());
+        store.features[0].stage_changed_at = Some(late.into());
+        assert_eq!(finish(&mut store), 1);
+        assert_eq!(store.stage_changes[0]["changed_at"], late);
     }
 
     #[test]
