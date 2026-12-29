@@ -1,5 +1,9 @@
+/** Projects to pick from: archived and hidden ones are left out. Rows made here have a null `hidden`. */
 export const PROJECTS_SQL = `
-  SELECT * FROM projects WHERE archived_at IS NULL ORDER BY created_at`;
+  SELECT * FROM projects WHERE archived_at IS NULL AND COALESCE(hidden, 0) = 0 ORDER BY created_at`;
+
+export const HIDDEN_PROJECTS_SQL = `
+  SELECT * FROM projects WHERE archived_at IS NULL AND hidden = 1 ORDER BY name`;
 
 /**
  * Features of a project with bounce-back count, whether the testing timer runs, and the

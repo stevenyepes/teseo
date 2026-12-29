@@ -3,7 +3,7 @@ type HasId = { id: string };
 /**
  * Which project the capture sheet preselects: the one last captured into on this
  * device, then the project open on the board, then the most recent project.
- * Ids that no longer exist (archived, deleted, another account) are skipped.
+ * Ids that no longer exist (archived, hidden, deleted, another account) are skipped.
  */
 export function pickProject<P extends HasId>(
   projects: readonly P[],

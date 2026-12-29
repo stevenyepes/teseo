@@ -10,7 +10,7 @@ export const TIMELINE_EVENTS_SQL = `
   WHERE occurred_at >= ? AND occurred_at <= ? ORDER BY occurred_at`;
 export const TIMELINE_FEATURES_SQL = `
   SELECT id, project_id, title, slug, stage, repo_path, branch, stage_changed_at FROM features`;
-export const TIMELINE_PROJECTS_SQL = `SELECT id, name, repo_name, repo_key, default_branch FROM projects`;
+export const TIMELINE_PROJECTS_SQL = `SELECT id, name, repo_name, repo_key, default_branch, hidden FROM projects`;
 export const TIMELINE_FEATURE_BRANCHES_SQL = `SELECT feature_id, project_id, branch, created_at FROM feature_branches`;
 export const TIMELINE_CHANGES_SQL = `
   SELECT feature_id, from_stage, to_stage, changed_at FROM feature_stage_changes

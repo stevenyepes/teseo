@@ -7,6 +7,7 @@ import { type Inputs, LOOKBACK_MS, useTimelineInputs } from '@/features/derived/
 
 import { derivePullRequests, type PrSummary } from '@/timeline';
 
+import { withoutHidden } from './hidden';
 import { type AgentRun, deriveAgentRuns, type TimelineInputs, type WaitingItem, waitingOnYou } from './runs';
 
 /** Runs that ended longer ago than this are not loaded for the live views. */
@@ -40,10 +41,11 @@ export function useLiveAgents(): AgentsState {
     const runInputs: TimelineInputs = { ...inputs, featureViews: views.featureViews };
     const at = new Date(now).toISOString();
     const runs = deriveAgentRuns(runInputs, at);
+    const prs = derivePullRequests(runInputs, at);
     return {
       runs,
-      waiting: waitingOnYou(runs, runInputs, at),
-      prs: derivePullRequests(runInputs, at),
+      waiting: withoutHidden(waitingOnYou(runs, runInputs, at), inputs.projects, inputs.features, prs),
+      prs,
       inputs,
       seen: views.seen,
       now,
