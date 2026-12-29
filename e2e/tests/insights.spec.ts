@@ -91,7 +91,7 @@ test('presence, permission mode, PR stats and the experiment reach Insights', as
 
   const syncUntilOurs = () =>
     expect
-      .poll(() => cli.run(['sync']), { intervals: [500, 1000, 2000], timeout: 30_000 })
+      .poll(() => cli.sync(), { intervals: [500, 1000, 2000], timeout: 30_000 })
       .not.toContain('Another sync is running');
 
   const session = `${SESSION_PREFIX}${randomUUID()}`;

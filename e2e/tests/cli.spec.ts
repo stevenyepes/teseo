@@ -74,11 +74,11 @@ test('CLI records, syncs and links agent work', async () => {
     expect(queued).toHaveLength(3);
     expect(queued.join('\n')).not.toContain('never stored');
 
-    cli.run(['sync']);
+    cli.sync();
     expect(cli.queueLines()).toHaveLength(0);
     // A lost response means the same event is uploaded again; it must not duplicate.
     cli.appendToQueue(queued[0]);
-    cli.run(['sync']);
+    cli.sync();
 
     const { data } = await supabase
       .from('agent_events')
