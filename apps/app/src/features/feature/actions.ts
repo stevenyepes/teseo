@@ -51,6 +51,27 @@ export async function moveTo(id: string, from: Stage, to: Stage, doneRef?: strin
 }
 
 /**
+ * Undoes the last move to Done, as if it never happened: the move leaves the history, so the
+ * feature doesn't count as finished and come back. The stage change now is newer than the
+ * merge, so `teseo sync` won't move it to Done for the same pull request again.
+ */
+export async function undoDone(id: string) {
+  await db.writeTransaction(async (tx) => {
+    const done = await tx.getOptional<{ id: string; from_stage: string | null }>(
+      `SELECT id, from_stage FROM feature_stage_changes
+       WHERE feature_id = ? AND to_stage = 'done' ORDER BY changed_at DESC LIMIT 1`,
+      [id],
+    );
+    if (done) await tx.execute(`DELETE FROM feature_stage_changes WHERE id = ?`, [done.id]);
+    await tx.execute(`UPDATE features SET stage = ?, stage_changed_at = ?, done_ref = NULL WHERE id = ?`, [
+      done?.from_stage ?? 'orchestrating',
+      new Date().toISOString(),
+      id,
+    ]);
+  });
+}
+
+/**
  * Records that this device opened the feature now, which clears "Needs you" for agent
  * stops before this moment (DESIGN.md rule 4). Local only, one row per feature.
  */

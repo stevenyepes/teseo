@@ -16,6 +16,7 @@ import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { StepPicker } from '@/features/shell/step-picker';
 import { divider, List, Section, StateSwatch, SWATCH } from '@/features/shell/ui';
+import { SyncNotice } from '@/features/sync/sync-notice';
 import { STATE_LABELS } from '@/features/today/route-rows';
 import { spacing, type stateLine, type, useColors } from '@/theme';
 import { addDays, agentMetrics, prMetrics, tokenTotals, weekBounds, type FlightLevel, type LevelMetrics, type Metrics, weekDays } from '@/timeline';
@@ -73,6 +74,7 @@ export function WeekScreen() {
         />
       </HeaderBand>
       <View style={styles.container}>
+        <SyncNotice />
         <View style={styles.lead}>
           <Text style={[type.display, { color: colors.ink }]}>{metrics.featuresFinished}</Text>
           <Text style={[type.label, styles.leadUnit, { color: colors.ink2 }]}>

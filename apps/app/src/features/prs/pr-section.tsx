@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import type { Stage } from '@/db/schema';
 import { formatMinutes } from '@/features/agents/labels';
-import { moveTo } from '@/features/feature/actions';
+import { moveTo, undoDone } from '@/features/feature/actions';
 import { divider, MainButton, OutlineButton, Section } from '@/features/shell/ui';
 import { spacing, type, useColors } from '@/theme';
 import type { PrSummary } from '@/timeline';
@@ -16,6 +16,8 @@ import { PrBadge } from './pr-badge';
 type Props = {
   featureId: string;
   stage: Stage;
+  /** The PR or commit the feature was finished with. */
+  doneRef: string | null;
   testingActive: boolean;
   prs: PrSummary[];
   prEvents: readonly PrEventRow[];
@@ -25,9 +27,10 @@ type Props = {
 /**
  * V2.14 Feature detail "Pull requests": each PR with its state path and review wait,
  * Open on GitHub, Start or Stop reviewing (a `review_sessions` row), and "Mark done" in
- * one tap once a PR merged and nobody is testing the feature.
+ * one tap once a PR merged and nobody is testing the feature. `teseo sync` moves merged
+ * work to Done by itself (V2.20), so a feature finished by a PR offers Undo.
  */
-export function PullRequestsSection({ featureId, stage, testingActive, prs, prEvents, now }: Props) {
+export function PullRequestsSection({ featureId, stage, doneRef, testingActive, prs, prEvents, now }: Props) {
   const colors = useColors();
   const { data: active } = useQuery<{ id: string; pull_request_id: string | null; started_at: string }>(
     ACTIVE_REVIEW_SQL,
@@ -36,6 +39,7 @@ export function PullRequestsSection({ featureId, stage, testingActive, prs, prEv
   if (prs.length === 0) return null;
   const review = active[0];
   const merged = prs.find((p) => p.state === 'merged') ?? null;
+  const finishedBy = stage === 'done' && doneRef ? prs.find((p) => p.url === doneRef) : undefined;
   const waitingOnYou = prs.some((p) => p.state === 'waiting_for_review');
 
   return (
@@ -50,6 +54,11 @@ export function PullRequestsSection({ featureId, stage, testingActive, prs, prEv
           <Text style={[type.caption, { color: colors.ink2 }]}>
             #{merged.number} merged. The feature stays in Testing while you test it.
           </Text>
+        </View>
+      ) : finishedBy ? (
+        <View style={[styles.padded, styles.row, { backgroundColor: colors.surface2 }]}>
+          <Text style={[type.body, styles.grow, { color: colors.ink }]}>Done when #{finishedBy.number} merged.</Text>
+          <OutlineButton compact label="Undo" accessibilityLabel="Undo Done" onPress={() => undoDone(featureId)} />
         </View>
       ) : null}
       {prs.map((pr, i) => {

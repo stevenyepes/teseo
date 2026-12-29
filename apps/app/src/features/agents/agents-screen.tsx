@@ -13,6 +13,7 @@ import { useFabScroll } from '@/features/shell/fab-scroll';
 import { FAB_CLEARANCE } from '@/features/shell/fab-visibility';
 import { HeaderBand } from '@/features/shell/header-band';
 import { divider, List, OutlineButton } from '@/features/shell/ui';
+import { SyncNotice } from '@/features/sync/sync-notice';
 import { spacing, type, useColors } from '@/theme';
 import { formatTokens } from '@/features/tokens/format';
 import { agentMetrics, localDayBounds, tokenTotals } from '@/timeline';
@@ -79,6 +80,7 @@ export function AgentsScreen() {
       contentContainerStyle={{ paddingBottom: FAB_CLEARANCE }}>
       <HeaderBand title="Agents" subtitle={subtitle} />
       <View style={styles.container}>
+        <SyncNotice />
         <View style={styles.lead}>
           <Text style={[type.display, { color: colors.ink }]}>{live.length}</Text>
           <Text style={[type.label, styles.leadUnit, { color: colors.ink2 }]}>
