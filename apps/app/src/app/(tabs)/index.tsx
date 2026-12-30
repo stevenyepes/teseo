@@ -10,7 +10,7 @@ import { WaitingOnYou } from '@/features/agents/waiting-list';
 import { summarizeRuns } from '@/features/board/agents';
 import { Course } from '@/features/board/course';
 import { ProjectPicker } from '@/features/board/project-picker';
-import { BOARD_SQL, type BoardRow, PROJECTS_SQL } from '@/features/board/queries';
+import { BOARD_SQL, type BoardRow, HIDDEN_PROJECTS_SQL, PROJECTS_SQL } from '@/features/board/queries';
 import { StageList } from '@/features/board/stage-list';
 import { STAGE_LABELS } from '@/features/board/stages';
 import { prsByFeature } from '@/features/prs/labels';
@@ -31,6 +31,7 @@ export default function BoardScreen() {
   const { runs, waiting, prs, inputs, seen, now } = useAgents();
   const { project } = useLocalSearchParams<{ project?: string }>();
   const { data: projects } = useQuery<Project>(PROJECTS_SQL);
+  const { data: hiddenProjects } = useQuery<Project>(HIDDEN_PROJECTS_SQL);
   // The chosen project lives in the URL (?project=), so the side rail can select it too.
   // Default to the most recent project, so capture is one line and a tap.
   const current = projects.find((p) => p.id === project) ?? projects.at(-1);
@@ -73,8 +74,10 @@ export default function BoardScreen() {
       <HeaderBand title={current?.name ?? 'Board'} subtitle={subtitle}>
         <ProjectPicker
           projects={projects}
+          hiddenProjects={hiddenProjects}
           selectedId={projectId}
           onSelect={(id) => router.setParams({ project: id })}
+          onHidden={() => router.setParams({ project: undefined })}
         />
       </HeaderBand>
       <View style={styles.container}>

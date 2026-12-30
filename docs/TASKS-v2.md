@@ -4,7 +4,7 @@ Plan for Teseo v2: phase 1 (automatic linking), then phases 2 to 4 (agents and o
 
 ## Status
 
-Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 closed phase 1. Phases 2 to 4 planned 2026-12-14 (V2.8 to V2.18 below); V2.8 shipped their whole schema first (#37); phase 2 merged (V2.9 #39, V2.10 #38, V2.11 #44), phase 3 (V2.12 #41, V2.13 #40, V2.14 #45), phase 4 (V2.15 #43, V2.16 #42, V2.17 #46), and V2.18 (#48) checks them end to end in `e2e/tests/agents-prs-tokens.spec.ts`. Phases 1 to 4 are done. Outside the plan, an Insights tab over 4 or 12 weeks merged (#50), then the whole insights phase (`docs/TASKS-insights.md`). Everything so far is on prod as v1.3.0. Next: the phase 1 follow-ups and the phase 5 task list.
+Spec approved 2026-12-11 with the recommended answers to its open questions. Wave 1 merged (V2.1 #29, V2.2 #30, V2.3 #31). Wave 2 merged (V2.4 #32, V2.5 #34), then V2.7 #33. V2.6 closed phase 1. Phases 2 to 4 planned 2026-12-14 (V2.8 to V2.18 below); V2.8 shipped their whole schema first (#37); phase 2 merged (V2.9 #39, V2.10 #38, V2.11 #44), phase 3 (V2.12 #41, V2.13 #40, V2.14 #45), phase 4 (V2.15 #43, V2.16 #42, V2.17 #46), and V2.18 (#48) checks them end to end in `e2e/tests/agents-prs-tokens.spec.ts`. Phases 1 to 4 are done. Outside the plan, an Insights tab over 4 or 12 weeks merged (#50), then the whole insights phase (`docs/TASKS-insights.md`). Everything so far is on prod as v1.3.0. Next: the phase 1 follow-up (V2.19) and the phase 5 task list.
 
 ## Phase 1 contract
 
@@ -121,7 +121,11 @@ Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 star
 
 ## Phase 1 follow-ups
 
-Hide a project from the app, and mark auto-created projects in the project picker. Not scheduled yet; they don't block phases 2 to 4.
+### [ ] V2.19 Hide projects and mark auto-created ones
+
+- **Goal:** the board shows only the projects Steven cares about, and he can tell which ones Teseo added.
+- **Built:** the project picker draws auto-created projects as dashed pills marked "auto", with the repo they came from; Hide project (with a confirmation) sets `projects.hidden`, and Hidden lists them with Unhide. A hidden project leaves the board, the side rail, New idea and Waiting on you; `teseo sync` already dropped its events (V2.4). Today, Week and Insights keep its past work, so hiding never changes a measured day. No schema change.
+- **Scope:** `app`. **Size:** S.
 
 ### [ ] V2.20 Clean features and honest sync
 

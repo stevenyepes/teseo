@@ -23,7 +23,7 @@ export const TIMELINE_EVENTS_SQL = `
 export const TIMELINE_FEATURES_SQL = `
   SELECT f.id, f.project_id, f.title, f.slug, f.stage, f.repo_path, f.branch, f.stage_changed_at FROM features f
   WHERE NOT ${IS_HELPER_FEATURE}`;
-export const TIMELINE_PROJECTS_SQL = `SELECT id, name, repo_name, repo_key, default_branch FROM projects`;
+export const TIMELINE_PROJECTS_SQL = `SELECT id, name, repo_name, repo_key, default_branch, hidden FROM projects`;
 export const TIMELINE_FEATURE_BRANCHES_SQL = `SELECT feature_id, project_id, branch, created_at FROM feature_branches`;
 export const TIMELINE_CHANGES_SQL = `
   SELECT feature_id, from_stage, to_stage, changed_at FROM feature_stage_changes

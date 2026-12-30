@@ -76,9 +76,7 @@ test('agent outcome, task, tokens and a PR waiting for review reach the app', as
     });
     // StopFailure starts a background sync, and `teseo sync` steps aside while it runs
     // ("Another sync is running."), so sync until ours gets the lock.
-    await expect
-      .poll(() => cli.run(['sync']), { intervals: [500, 1000, 2000], timeout: 30_000 })
-      .not.toContain('Another sync is running');
+    cli.sync();
     expect(cli.queueLines()).toHaveLength(0);
   });
 

@@ -51,6 +51,20 @@ export class Cli {
     }
   }
 
+  /**
+   * `teseo sync`, once no other sync runs. A SessionEnd or Stop hook starts one in the
+   * background, and a sync that finds it running uploads nothing and still exits 0.
+   */
+  sync(): string {
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      const out = this.run(['sync']);
+      if (!out.includes('Another sync is running.')) return out;
+      if (Date.now() > deadline) throw new Error('another teseo sync kept running for 20 s');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+
   /** Starts a long-running command (such as `teseo presence`) in the sandbox; the caller stops it. */
   start(args: string[], env: NodeJS.ProcessEnv = {}): ChildProcess {
     return spawn(Cli.bin(), args, { cwd: this.repo, env: { ...this.env, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });

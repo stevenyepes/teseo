@@ -54,7 +54,7 @@ test('a new repo and branch become a project and a feature on the board', async 
     cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: branchSession, cwd: worktree });
     cli.hook('claude-code', { hook_event_name: 'Notification', session_id: branchSession, cwd: worktree });
     expect(cli.queueLines()).toHaveLength(3);
-    const out = cli.run(['sync']);
+    const out = cli.sync();
     expect(out).toMatch(/linked/i);
     expect(cli.queueLines()).toHaveLength(0);
   });
@@ -106,7 +106,7 @@ test('a new repo and branch become a project and a feature on the board', async 
   // The session ends, so the board shows Name me rather than Needs you (which wins).
   await test.step('a later event and sync create nothing new', async () => {
     cli.hook('claude-code', { hook_event_name: 'SessionEnd', session_id: branchSession, cwd: worktree });
-    cli.run(['sync']);
+    cli.sync();
     const features = await supabase.from('features').select('id').eq('project_id', projectId);
     expect(features.data).toEqual([{ id: featureId }]);
     const projects = await supabase.from('projects').select('id').eq('repo_key', repoKey);
@@ -118,7 +118,13 @@ test('a new repo and branch become a project and a feature on the board', async 
     git('worktree', 'add', '-q', '-b', `worktree-agent-${randomUUID().replaceAll('-', '').slice(0, 17)}`, helperTree);
     cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: branchSession, cwd: helperTree });
     cli.hook('claude-code', { hook_event_name: 'SessionEnd', session_id: branchSession, cwd: helperTree });
-    cli.run(['sync']);
+    cli.sync();
+    const helperEvents = await supabase
+      .from('agent_events')
+      .select('id')
+      .eq('session_id', branchSession)
+      .like('branch', 'worktree-agent-%');
+    expect(helperEvents.data).toHaveLength(2);
     const features = await supabase.from('features').select('id').eq('project_id', projectId);
     expect(features.data).toEqual([{ id: featureId }]);
   });
@@ -136,5 +142,32 @@ test('a new repo and branch become a project and a feature on the board', async 
     await expect(page.getByText(`Auto board ${run}`)).toBeVisible();
     await expect(page.getByText('Name me', { exact: true })).toBeVisible();
     await expect(page.getByText(`Auto · ${branch}`, { exact: false })).toBeVisible();
+  });
+
+  const pill = page.getByRole('button', { name: `${repoName}, added automatically` });
+  const isHidden = async () =>
+    (await supabase.from('projects').select('hidden').eq('id', projectId).single()).data?.hidden;
+
+  await test.step('hiding the project takes it off the board and stops recording it', async () => {
+    await expect(pill).toBeVisible();
+    await expect(page.getByText(`Added automatically from ${repoKey}`)).toBeVisible();
+    await page.getByRole('button', { name: 'Hide project' }).click();
+    await page.getByRole('button', { name: `Hide ${repoName}` }).click();
+    await expect(pill).toBeHidden();
+    await expect(page.getByRole('link', { name: repoName })).toBeHidden();
+    await expect.poll(isHidden).toBe(true);
+
+    const hiddenSession = `${SESSION_PREFIX}${randomUUID()}`;
+    cli.hook('claude-code', { hook_event_name: 'SessionStart', session_id: hiddenSession, cwd: worktree });
+    expect(cli.sync()).toContain('Skipped 1 events from hidden projects.');
+    const events = await supabase.from('agent_events').select('id').eq('session_id', hiddenSession);
+    expect(events.data).toEqual([]);
+  });
+
+  await test.step('unhiding brings it back', async () => {
+    await page.getByRole('button', { name: /^Hidden · / }).click();
+    await page.getByRole('button', { name: `Unhide ${repoName}` }).click();
+    await expect(pill).toBeVisible();
+    await expect.poll(isHidden).toBe(false);
   });
 });

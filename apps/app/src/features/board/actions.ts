@@ -17,6 +17,14 @@ export async function createProject(name: string): Promise<string> {
   return id;
 }
 
+/**
+ * Takes a project off the board, or puts it back. While it is hidden, `teseo sync` drops
+ * its agent events instead of uploading them. Nothing already recorded changes.
+ */
+export async function setProjectHidden(projectId: string, hidden: boolean) {
+  await db.execute(`UPDATE projects SET hidden = ? WHERE id = ?`, [hidden ? 1 : 0, projectId]);
+}
+
 /** J1: capture an idea. */
 export async function createIdea(projectId: string, title: string, why: string | null) {
   await db.writeTransaction(async (tx) => {
