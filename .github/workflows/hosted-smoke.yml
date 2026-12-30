@@ -63,7 +63,7 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::$name is not set (see docs/releasing.md)"; missing=1; fi
           done
           exit ${missing:-0}
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 26
