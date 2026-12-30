@@ -144,8 +144,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v5
       - run: npm ci
+      # The cache key hashes every Gradle file in the workspace. Here that means the installed
+      # packages' files; after prebuild it would include versionCode and miss on every release.
+      # The default cache provider is proprietary; basic is the open-source one.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
       - name: Generate the native project
         working-directory: apps/app
         run: npx expo prebuild --platform android --no-install --clean
