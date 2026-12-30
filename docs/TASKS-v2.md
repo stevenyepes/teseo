@@ -136,6 +136,12 @@ Migrations reach hosted beta on merge to `main`, so V2.1 merges before V2.2 star
   - Screens say "Not synced since …" when a device has been disconnected for over 10 minutes, and Today shows no zeros for a day it may not have. The daily smoke run also checks that prod answers.
 - **Scope:** `cli`, `app`, `ci`. **Size:** M. No schema change.
 
+### [ ] V2.21 Day map
+
+- **Goal:** Steven sees at a glance which features ran in parallel, where an agent needed him, and where his attention was instead.
+- **Built:** `dayView().map` (`timeline/dayMap.ts`), worked out from the same stretches and segments as the route, so edits and removed time agree. Today draws it above the route: a lane per feature (Unassigned work shares one), bars for agents working and waiting on him, and his attention as the course line, with a sentence for the time side by side and the longest wait. An agent still waiting now counts until now; the engine otherwise closes an unanswered wait after 15 minutes.
+- **Scope:** `app`. **Size:** S. No schema change.
+
 ## Phases 2 to 4 contract
 
 Phases 2 (agents and outcomes), 3 (pull requests) and 4 (tokens) run as one wave of three lanes: CLI (`cli/`), Engine (`apps/app/src/timeline/`) and UI (`apps/app/src/app`, `apps/app/src/features`). Each lane works through its phases in order, and they merge phase by phase: all of phase 2, then 3, then 4. V2.8 ships the whole schema for the three phases first, so no lane waits on a migration. A task that needs to change this contract edits it in its PR.
