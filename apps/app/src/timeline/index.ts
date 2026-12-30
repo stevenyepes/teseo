@@ -25,6 +25,7 @@ export { localDayBounds } from './time';
 export type * from './types';
 export { dayView } from './day';
 export type { DaySession, DayView, RouteStretch } from './day';
+export type { DayMap, MapLane } from './dayMap';
 export { autonomy } from './autonomy';
 export type { Autonomy, AutonomyOptions } from './autonomy';
 export { flow } from './flow';

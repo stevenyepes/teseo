@@ -424,7 +424,7 @@ function firstAtOrAfter(sorted: readonly number[], t: number): number {
 }
 
 /** Sorted, non-overlapping union; touching intervals join. */
-function mergeIntervals(list: Interval[]): Interval[] {
+export function mergeIntervals(list: readonly Interval[]): Interval[] {
   const sorted = [...list].sort((a, b) => a.start - b.start);
   const merged: Interval[] = [];
   for (const i of sorted) {
@@ -436,7 +436,7 @@ function mergeIntervals(list: Interval[]): Interval[] {
 }
 
 /** `from` minus `remove`, where `remove` is merged and sorted. */
-function subtractIntervals(from: Interval[], remove: Interval[]): Interval[] {
+export function subtractIntervals(from: Interval[], remove: Interval[]): Interval[] {
   const out: Interval[] = [];
   for (const i of from) {
     let start = i.start;
