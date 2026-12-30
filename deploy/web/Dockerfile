@@ -6,7 +6,7 @@
 #     --build-arg EXPO_PUBLIC_SUPABASE_URL=... --build-arg EXPO_PUBLIC_SUPABASE_ANON_KEY=... \
 #     --build-arg EXPO_PUBLIC_POWERSYNC_URL=... -t teseo-web .
 
-FROM node:22-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY apps/app/package.json apps/app/
