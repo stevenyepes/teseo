@@ -166,7 +166,7 @@ jobs:
           mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$name"
           echo "APK_PATH=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
           rm -f "$TESEO_KEYSTORE_PATH"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: ${{ env.APK_PATH }}
