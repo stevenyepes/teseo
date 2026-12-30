@@ -6,7 +6,7 @@
     "@expo-google-fonts/archivo": "^0.4.2",
     "@expo-google-fonts/archivo-narrow": "^0.4.2",
     "@expo/ui": "~58.1.1",
-    "@op-engineering/op-sqlite": "^18.2.5",
+    "@op-engineering/op-sqlite": "^19.1.1",
     "@powersync/common": "^2.5.1",
     "@powersync/react": "^2.3.1",
     "@powersync/react-native": "^2.4.4",
