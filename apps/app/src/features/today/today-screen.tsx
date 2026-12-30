@@ -22,9 +22,10 @@ import { divider, List, OutlineButton, Section, StateSwatch, SWATCH } from '@/fe
 import { dayMayBeMissing } from '@/features/sync/status';
 import { SyncNotice, useSyncFacts } from '@/features/sync/sync-notice';
 import { spacing, type stateLine, type, useColors } from '@/theme';
-import { addDays, type DayView, type RouteStretch } from '@/timeline';
+import { addDays, type DayView, type MapLane, type RouteStretch } from '@/timeline';
 import { systemTimeZone } from '@/timeline/time';
 
+import { DayMap } from './day-map';
 import { Route } from './route';
 import { STATE_LABELS } from './route-rows';
 import { StretchEditor } from './stretch-editor';
@@ -56,6 +57,11 @@ export function TodayScreen() {
     s.featureId
       ? (titles.get(s.featureId) ?? 'Deleted feature')
       : unassignedLabel(s, view.sessions, (id) => projectNames.get(id) ?? null);
+  const laneTitle = ({ featureId }: MapLane) => {
+    if (featureId) return titles.get(featureId) ?? 'Deleted feature';
+    const sessionIds = view.sessions.filter((s) => s.featureId === null).map((s) => s.sessionId);
+    return unassignedLabel({ sessionIds }, view.sessions, (id) => projectNames.get(id) ?? null);
+  };
   const choices = useMemo(() => candidateFeatures(inputs.features, view), [inputs.features, view]);
 
   const go = (next: string) => {
@@ -86,6 +92,7 @@ export function TodayScreen() {
       <View style={styles.container}>
         <SyncNotice />
         {unknown ? null : <Summary view={view} />}
+        {view.map.lanes.length > 0 ? <DayMap map={view.map} title={laneTitle} /> : null}
         <DayRating day={day} today={today} trackedHours={view.metrics.trackedHours} />
         <RunsSummary metrics={view.agents} />
         <PrSummaryRows metrics={view.prs} />

@@ -1,6 +1,7 @@
 import type { TimeState } from '../db/schema';
 
-import { agentMetrics, type AgentMetrics } from './agents';
+import { agentMetrics, type AgentMetrics, deriveAgentRuns } from './agents';
+import { dayMap, type DayMap } from './dayMap';
 import { deriveDay, type Interval, type TimelineInputs } from './deriveTimeline';
 import { dayMetrics, type DayMetrics, type MetricsOptions } from './metrics';
 import { prMetrics, type PrMetrics } from './pullRequests';
@@ -44,6 +45,8 @@ export type DayView = {
   stretches: RouteStretch[];
   sessions: DaySession[];
   metrics: DayMetrics;
+  /** Features side by side, where one waited on him, and where his attention went (V2.21). */
+  map: DayMap;
   /** Runs by outcome, subagents by type and agent wait per project for the day (V2.10). */
   agents: AgentMetrics;
   /** PRs opened and merged, median review wait and runs delivered for the day (V2.13). */
@@ -60,7 +63,10 @@ export type DayView = {
  * `inputs` should cover the day plus a few hours before it.
  */
 export function dayView(day: string, inputs: TimelineInputs, options: MetricsOptions = {}): DayView {
-  const { bounds, stretches, segments, links, projectLinks, keys } = deriveDay(day, inputs, options);
+  const derived = deriveDay(day, inputs, options);
+  const { bounds, stretches, segments, links, projectLinks, keys } = derived;
+  const now = options.now === undefined ? Date.now() : new Date(options.now).getTime();
+  const isLive = now > bounds.start && now < bounds.end;
 
   const byId = new Map<string, DaySession>();
   for (const seg of segments) {
@@ -120,6 +126,11 @@ export function dayView(day: string, inputs: TimelineInputs, options: MetricsOpt
     stretches: route,
     sessions,
     metrics: dayMetrics(day, inputs, options),
+    map: dayMap(
+      derived,
+      inputs.overrides,
+      isLive ? { runs: deriveAgentRuns(inputs, toIso(now)), now, dayStart: bounds.start } : undefined,
+    ),
     agents: agentMetrics([day], inputs, options),
     prs: prMetrics([day], inputs, options),
     tokens: tokenTotals(inputs, {

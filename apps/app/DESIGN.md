@@ -56,6 +56,7 @@ Archivo for text, Archivo Narrow for numbers and titles, loaded with expo-font i
 
 - **Board:** the five stages are controls on one course, from a start triangle (Idea) to a finish double circle (Done), with counts in the circles. On the web the course runs above the stage columns.
 - **Today:** the day is a vertical route. Each stretch is drawn in its state's line form, with a control circle at every switch. Unassigned sessions sit in the route with an Assign button.
+- **Day map (Today):** above the route, one lane per feature on a shared clock. The course line is Steven's attention crossing between lanes; it thins where he was away or only waiting on agents. Agents working are grey bars (`ink3`), agents waiting on him are bars outlined in `course` on `courseTint`, so the three read by form as well as colour. Tapping a lane opens the feature.
 - **Week:** features-in-flight levels (1, 2, 3, 4+) are controls on a course labelled with finished features per focus hour, tracked hours and waiting share. A level under 10 hours is a dashed circle.
 
 ## Navigation
